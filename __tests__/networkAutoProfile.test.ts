@@ -1,13 +1,12 @@
-const mockGetNetworkTransportSync = jest.fn(() => 'wifi');
-
 jest.mock('react-native', () => ({
   NativeModules: {
     AudioSettingModule: {
-      getNetworkTransportSync: mockGetNetworkTransportSync,
+      getNetworkTransportSync: jest.fn(() => 'wifi'),
     },
   },
 }));
 
+import {NativeModules} from 'react-native';
 import {
   applyAutoProfileIfNeeded,
   normalizeNetworkTransport,
@@ -15,6 +14,9 @@ import {
   syncAutoPerformanceProfile,
 } from '../src/common/networkAutoProfile';
 import {buildSettingsForPerformanceProfile} from '../src/common/performanceProfiles';
+
+const mockGetNetworkTransportSync =
+  NativeModules.AudioSettingModule.getNetworkTransportSync as jest.Mock;
 
 describe('networkAutoProfile', () => {
   beforeEach(() => {
