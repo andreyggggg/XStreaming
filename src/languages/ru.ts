@@ -40,6 +40,9 @@ export default {
     TurnServerSettings: 'Сеть и TURN',
     Others: 'Прочее',
     OptimizationSettings: 'Оптимизация (Mod)',
+    AutoNetworkProfileTitle: 'Авто-профиль по сети (Wi-Fi / 4G)',
+    AutoNetworkProfileDesc:
+      'Автоматически включает Ultra-Low Latency на Wi-Fi (приоритет даже при вкл. 4G и VPN) и Adaptive на 4G/5G перед стартом стрима',
     PerformanceProfileTitle: 'Профиль производительности',
     PerformanceProfileDesc:
       'Быстрая настройка декодера, WebRTC, ввода и диагностики под смартфон и сеть',

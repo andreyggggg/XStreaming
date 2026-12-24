@@ -4,6 +4,16 @@ const {t} = i18next;
 
 const optimization = [
   {
+    name: 'auto_network_profile',
+    type: 'radio',
+    title: t('AutoNetworkProfileTitle'),
+    description: t('AutoNetworkProfileDesc'),
+    data: [
+      {value: true, text: t('Enable')},
+      {value: false, text: t('Disable')},
+    ],
+  },
+  {
     name: 'performance_profile',
     type: 'radio',
     title: t('PerformanceProfileTitle'),

@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Alert,
   Animated,
+  AppState,
   DeviceEventEmitter,
   Linking,
   useColorScheme,
@@ -43,6 +44,11 @@ import {
   SETTINGS_CHANGED_EVENT,
   Settings,
 } from './store/settingStore';
+import {
+  NETWORK_TRANSPORT_CHANGED_EVENT,
+  normalizeNetworkTransport,
+  syncAutoPerformanceProfile,
+} from './common/networkAutoProfile';
 import {saveServerData} from './store/serverStore';
 import {findTitleByProductId} from './store/shortcutStore';
 
@@ -281,6 +287,29 @@ function App() {
     );
     return () => {
       subscription.remove();
+    };
+  }, []);
+
+  React.useEffect(() => {
+    syncAutoPerformanceProfile(getSettings, saveSettings);
+    const networkSub = DeviceEventEmitter.addListener(
+      NETWORK_TRANSPORT_CHANGED_EVENT,
+      (transport: any) => {
+        syncAutoPerformanceProfile(
+          getSettings,
+          saveSettings,
+          normalizeNetworkTransport(transport),
+        );
+      },
+    );
+    const appStateSub = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        syncAutoPerformanceProfile(getSettings, saveSettings);
+      }
+    });
+    return () => {
+      networkSub.remove();
+      appStateSub.remove();
     };
   }, []);
 

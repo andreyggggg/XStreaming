@@ -29,6 +29,7 @@ import Spinner from '../components/Spinner';
 import XcloudApi from '../xCloud';
 import { useSelector } from 'react-redux';
 import { getSettings, saveSettings } from '../store/settingStore';
+import { syncAutoPerformanceProfile } from '../common/networkAutoProfile';
 import { saveSettings as saveGamepadLayout } from '../store/gamepadStore';
 import { getServerData } from '../store/serverStore';
 import { useTranslation } from 'react-i18next';
@@ -524,6 +525,7 @@ function StreamScreen({ navigation, route }: any) {
     const isUsbMode = route.params?.isUsbMode || false;
     const usbController = route.params?.usbController || 'Xbox360Controller';
 
+    syncAutoPerformanceProfile(getSettings, saveSettings);
     const _settings = getSettings();
     const innerServer = getServerData();
 
@@ -1245,6 +1247,9 @@ function StreamScreen({ navigation, route }: any) {
       Alert.alert(message);
     }
     if (type === 'xcloudReady') {
+      if (syncAutoPerformanceProfile(getSettings, saveSettings).changed) {
+        setSettings(getSettings());
+      }
       const _settings = getSettings();
       log.info('Get localSettings:', _settings);
 

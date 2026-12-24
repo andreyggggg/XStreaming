@@ -46,6 +46,7 @@ import GamepadFooterHints from '../components/GamepadFooterHints';
 import bases from '../common/settings/bases';
 import optimization from '../common/settings/optimization';
 import {buildSettingsForPerformanceProfile} from '../common/performanceProfiles';
+import {syncAutoPerformanceProfile} from '../common/networkAutoProfile';
 import display from '../common/settings/display';
 import {frameGenSettings} from '../common/settings/framegen';
 import {displayedGuard, frameGenProfile} from '../common/frameGenControls';
@@ -317,7 +318,20 @@ function SettingOptions({navigation, route}) {
 
     if (currentMetas?.name === 'performance_profile') {
       const next = buildSettingsForPerformanceProfile(getSettings(), value as any);
+      next.auto_network_profile = false;
       saveSettings(next);
+      ToastAndroid.show(t('Saved'), ToastAndroid.SHORT);
+      navigation.goBack();
+      return;
+    }
+
+    if (currentMetas?.name === 'auto_network_profile') {
+      const enabled = value === true || value === 'true';
+      const next = {...getSettings(), auto_network_profile: enabled};
+      saveSettings(next);
+      if (enabled) {
+        syncAutoPerformanceProfile(getSettings, saveSettings);
+      }
       ToastAndroid.show(t('Saved'), ToastAndroid.SHORT);
       navigation.goBack();
       return;

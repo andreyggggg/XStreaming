@@ -128,6 +128,7 @@ export type Settings = {
   show_session_report: boolean;
   preview_features: boolean;
   performance_profile: 'ultra_low_latency' | 'adaptive' | 'max_stability' | 'diagnostic';
+  auto_network_profile: boolean;
   decoder_mode: 'standard' | 'low_latency' | 'ultra_low_latency';
   ipv4_only_ice: boolean;
   opus_fec: boolean;
@@ -239,6 +240,7 @@ const defaultSettings: Settings = {
   show_session_report: true,
   preview_features: false,
   performance_profile: 'adaptive',
+  auto_network_profile: true,
   decoder_mode: 'low_latency',
   ipv4_only_ice: true,
   opus_fec: true,

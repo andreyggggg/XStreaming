@@ -780,6 +780,9 @@ export default {
     'You will be disconnected soon due to inactivity':
       'You will be disconnected soon due to inactivity',
     OptimizationSettings: 'Optimization (Mod)',
+    AutoNetworkProfileTitle: 'Auto profile by network (Wi-Fi / 4G)',
+    AutoNetworkProfileDesc:
+      'Automatically switches to Ultra-Low Latency on Wi-Fi (priority even with 4G & VPN active) and Adaptive on 4G/5G before streaming',
     PerformanceProfileTitle: 'Performance Profile',
     PerformanceProfileDesc:
       'One-tap preset tuning MediaCodec decoder, WebRTC, input dispatch, and diagnostics for your Android device and network',

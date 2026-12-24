@@ -45,6 +45,7 @@ import {useTranslation} from 'react-i18next';
 import webRTCClient from '../webrtc';
 import {reorderVideoCodecsInSdp} from '../webrtc/sdpOptimizer';
 import {getPerformanceProfileConfig} from '../common/performanceProfiles';
+import {syncAutoPerformanceProfile} from '../common/networkAutoProfile';
 import {debugFactory} from '../utils/debug';
 import {GAMEPAD_MAPING} from '../common';
 import {XBOX_360_GAMEPAD_MAPING} from '../common/usbGamepadMaping';
@@ -1545,6 +1546,7 @@ export function NativeStreamScreenBase({
     const isUsbMode = route.params?.isUsbMode || false;
     const usbController = route.params?.usbController || 'Xbox360Controller';
 
+    syncAutoPerformanceProfile(getSettings, saveSettings);
     const _settings = getSettings();
     setSettings(_settings);
     resetGamepadState(gpState, 0);

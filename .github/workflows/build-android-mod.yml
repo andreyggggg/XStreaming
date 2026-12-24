@@ -79,12 +79,12 @@ jobs:
       - name: Locate and verify built APK
         run: |
           ls -lh android/app/build/outputs/apk/mod/release/
-          cp android/app/build/outputs/apk/mod/release/*-release.apk XStreaming-Advanced-Mod-2.14.0-arm64.apk
-          ls -lh XStreaming-Advanced-Mod-2.14.0-arm64.apk
+          cp android/app/build/outputs/apk/mod/release/*-release.apk XStreaming-Advanced-Mod-2.14.0-mod.2-arm64.apk
+          ls -lh XStreaming-Advanced-Mod-2.14.0-mod.2-arm64.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: XStreaming-Advanced-Mod-2.14.0-arm64
-          path: XStreaming-Advanced-Mod-2.14.0-arm64.apk
+          name: XStreaming-Advanced-Mod-2.14.0-mod.2-arm64
+          path: XStreaming-Advanced-Mod-2.14.0-mod.2-arm64.apk
           retention-days: 14
