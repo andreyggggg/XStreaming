@@ -116,8 +116,8 @@ android {
         mod {
             dimension "environment"
             applicationId "com.xstreaming.mod"
-            versionCode 2
-            versionName "2.14.0-mod.2"
+            versionCode 3
+            versionName "2.14.0-mod.3"
         }
     }
     signingConfigs {

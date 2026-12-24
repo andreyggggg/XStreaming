@@ -26,6 +26,7 @@ public class DelegatingAudioTrack extends AudioTrack {
     private final int mEncoding;
     private final int mSampleRate;
     private final int mChannelCount;
+    private volatile boolean mReleasingSuper;
 
     public DelegatingAudioTrack(@NonNull AudioTrack delegate) {
         super(
@@ -39,9 +40,10 @@ public class DelegatingAudioTrack extends AudioTrack {
         this.mEncoding = getSafeEncoding(delegate);
         this.mSampleRate = delegate.getSampleRate() > 0 ? delegate.getSampleRate() : 48000;
         this.mChannelCount = delegate.getChannelCount() > 0 ? delegate.getChannelCount() : 2;
+        // Do NOT call super.release() here: AudioTrack.release() invokes virtual stop(),
+        // which dispatches to DelegatingAudioTrack.stop() and kills the live playing mDelegate!
         try {
             super.pause();
-            super.release();
         } catch (Throwable ignored) {
         }
     }
@@ -207,25 +209,40 @@ public class DelegatingAudioTrack extends AudioTrack {
 
     @Override
     public void stop() {
+        if (mReleasingSuper) {
+            super.stop();
+            return;
+        }
         mDelegate.stop();
     }
 
     @Override
     public void pause() {
+        if (mReleasingSuper) {
+            super.pause();
+            return;
+        }
         mDelegate.pause();
     }
 
     @Override
     public void flush() {
+        if (mReleasingSuper) {
+            super.flush();
+            return;
+        }
         mDelegate.flush();
     }
 
     @Override
     public void release() {
         mDelegate.release();
+        mReleasingSuper = true;
         try {
             super.release();
         } catch (Throwable ignored) {
+        } finally {
+            mReleasingSuper = false;
         }
     }
 
