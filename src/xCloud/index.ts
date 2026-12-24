@@ -291,7 +291,7 @@ export default class XcloudApi {
     config: AxiosRequestConfig = {},
   ): Promise<AxiosResponse<T>> {
     return this.requestWithAuthRetry(() =>
-      axios.get<T>(url, this.getAuthHeaders(config)),
+      axios.get<T>(url, {timeout: 15000, ...this.getAuthHeaders(config)}),
     );
   }
 
@@ -301,7 +301,7 @@ export default class XcloudApi {
     config: AxiosRequestConfig = {},
   ): Promise<AxiosResponse<T>> {
     return this.requestWithAuthRetry(() =>
-      axios.post<T>(url, data, this.getAuthHeaders(config)),
+      axios.post<T>(url, data, {timeout: 15000, ...this.getAuthHeaders(config)}),
     );
   }
 
@@ -310,7 +310,7 @@ export default class XcloudApi {
     config: AxiosRequestConfig = {},
   ): Promise<AxiosResponse<T>> {
     return this.requestWithAuthRetry(() =>
-      axios.delete<T>(url, this.getAuthHeaders(config)),
+      axios.delete<T>(url, {timeout: 15000, ...this.getAuthHeaders(config)}),
     );
   }
 
@@ -655,42 +655,53 @@ export default class XcloudApi {
           Accept: 'application/json',
           'Content-Type': 'application/json',
         },
-      }).then(() => {
-        // The first post for SDP did not return, so a GET request for SDP response needs to be initiated.
-        this.authedGet(this.getSessionUrl('sdp'), {
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        }).then(res => {
-          log.info('[sendSDPOffer] res.data:', res.data);
-          if (res.data && res.data.exchangeResponse) {
-            resolve(res.data);
-          } else {
-            const checkInterval = setInterval(() => {
-              if (this.isStoped) {
-                clearInterval(checkInterval);
-                return;
-              }
-              this.authedGet(this.getSessionUrl('sdp'), {
-                headers: {
-                  'Content-Type': 'application/json',
-                },
-              })
-                .then(res2 => {
-                  if (res2.data && res2.data.exchangeResponse) {
-                    resolve(res2.data);
+      })
+        .then(() => {
+          this.authedGet(this.getSessionUrl('sdp'), {
+            headers: {
+              'Content-Type': 'application/json',
+            },
+          })
+            .then(res => {
+              log.info('[sendSDPOffer] res.data:', res.data);
+              if (res.data && res.data.exchangeResponse) {
+                resolve(res.data);
+              } else {
+                let attempts = 0;
+                const maxAttempts = 30;
+                const checkInterval = setInterval(() => {
+                  if (this.isStoped) {
                     clearInterval(checkInterval);
+                    reject(new Error('SDP polling cancelled'));
+                    return;
                   }
-                })
-                .catch(e => {
-                  reject(e);
-                  clearInterval(checkInterval);
-                });
-            }, 1000);
-          }
-          // resolve(sdpResponse.exchangeResponse);
-        });
-      });
+                  attempts++;
+                  if (attempts > maxAttempts) {
+                    clearInterval(checkInterval);
+                    reject(new Error('SDP exchange timed out'));
+                    return;
+                  }
+                  this.authedGet(this.getSessionUrl('sdp'), {
+                    headers: {
+                      'Content-Type': 'application/json',
+                    },
+                  })
+                    .then(res2 => {
+                      if (res2.data && res2.data.exchangeResponse) {
+                        clearInterval(checkInterval);
+                        resolve(res2.data);
+                      }
+                    })
+                    .catch(e => {
+                      clearInterval(checkInterval);
+                      reject(e);
+                    });
+                }, 1000);
+              }
+            })
+            .catch(reject);
+        })
+        .catch(reject);
     });
   }
 
@@ -709,47 +720,66 @@ export default class XcloudApi {
           Accept: 'application/json',
           'Content-Type': 'application/json',
         },
-      }).then(() => {
-        // The first post for SDP did not return, so a GET request for SDP response needs to be initiated.
-        this.authedGet(this.getSessionUrl('sdp'), {
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        }).then(res => {
-          log.info('[sendSChatSdp] res.data:', res.data);
-          if (res.data && res.data.exchangeResponse) {
-            resolve(res.data);
-          } else {
-            const checkInterval = setInterval(() => {
-              if (this.isStoped) {
-                clearInterval(checkInterval);
-                return;
-              }
-              this.authedGet(this.getSessionUrl('sdp'), {
-                headers: {
-                  'Content-Type': 'application/json',
-                },
-              })
-                .then(res2 => {
-                  if (res2.data && res2.data.exchangeResponse) {
-                    resolve(res2.data);
+      })
+        .then(() => {
+          this.authedGet(this.getSessionUrl('sdp'), {
+            headers: {
+              'Content-Type': 'application/json',
+            },
+          })
+            .then(res => {
+              log.info('[sendSChatSdp] res.data:', res.data);
+              if (res.data && res.data.exchangeResponse) {
+                resolve(res.data);
+              } else {
+                let attempts = 0;
+                const maxAttempts = 20;
+                const checkInterval = setInterval(() => {
+                  if (this.isStoped) {
                     clearInterval(checkInterval);
+                    reject(new Error('Chat SDP polling cancelled'));
+                    return;
                   }
-                })
-                .catch(e => {
-                  reject(e);
-                  clearInterval(checkInterval);
-                });
-            }, 1000);
-          }
-          // resolve(sdpResponse.exchangeResponse);
-        });
-      });
+                  attempts++;
+                  if (attempts > maxAttempts) {
+                    clearInterval(checkInterval);
+                    reject(new Error('Chat SDP exchange timed out'));
+                    return;
+                  }
+                  this.authedGet(this.getSessionUrl('sdp'), {
+                    headers: {
+                      'Content-Type': 'application/json',
+                    },
+                  })
+                    .then(res2 => {
+                      if (res2.data && res2.data.exchangeResponse) {
+                        clearInterval(checkInterval);
+                        resolve(res2.data);
+                      }
+                    })
+                    .catch(e => {
+                      clearInterval(checkInterval);
+                      reject(e);
+                    });
+                }, 1000);
+              }
+            })
+            .catch(reject);
+        })
+        .catch(reject);
     });
   }
 
-  checkIceResponse(): Promise<any> {
+  checkIceResponse(attempt = 0): Promise<any> {
     return new Promise<any>((resolve, reject) => {
+      if (this.isStoped) {
+        reject(new Error('ICE polling cancelled'));
+        return;
+      }
+      if (attempt >= 30) {
+        reject(new Error('ICE exchange timed out'));
+        return;
+      }
       this.authedGet(this.getSessionUrl('ice'), {
         headers: {
           'Content-Type': 'application/json',
@@ -762,7 +792,11 @@ export default class XcloudApi {
           // If result is empty, continue check
           if (!iceResult) {
             setTimeout(() => {
-              this.checkIceResponse()
+              if (this.isStoped) {
+                reject(new Error('ICE polling cancelled'));
+                return;
+              }
+              this.checkIceResponse(attempt + 1)
                 .then(state => {
                   resolve(state);
                 })

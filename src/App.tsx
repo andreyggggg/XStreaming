@@ -83,6 +83,7 @@ import TransferScreen from './pages/Transfer';
 import ThanksScreen from './pages/Thanks';
 import HistoryScreen from './pages/History';
 import ServerScreen from './pages/Server';
+import ServerLatencyScreen from './pages/ServerLatency';
 import updater from './utils/updater';
 import getServer from './utils/get-server';
 import {
@@ -250,6 +251,7 @@ const TransferBackgroundScreen = withPageBackground(TransferScreen);
 const ThanksBackgroundScreen = withPageBackground(ThanksScreen);
 const HistoryBackgroundScreen = withPageBackground(HistoryScreen);
 const ServerBackgroundScreen = withPageBackground(ServerScreen);
+const ServerLatencyBackgroundScreen = withPageBackground(ServerLatencyScreen);
 const SearchBackgroundScreen = withPageBackground(SearchScreen);
 
 function App() {
@@ -648,6 +650,11 @@ function App() {
                   name="Server"
                   component={ServerBackgroundScreen}
                   options={{title: t('Server')}}
+                />
+                <RootStack.Screen
+                  name="ServerLatency"
+                  component={ServerLatencyBackgroundScreen}
+                  options={{title: t('AzureLatencyTitle')}}
                 />
                 <RootStack.Screen
                   name="GameMap"

@@ -127,6 +127,14 @@ export type Settings = {
   debug: boolean;
   show_session_report: boolean;
   preview_features: boolean;
+  performance_profile: 'ultra_low_latency' | 'adaptive' | 'max_stability' | 'diagnostic';
+  decoder_mode: 'standard' | 'low_latency' | 'ultra_low_latency';
+  ipv4_only_ice: boolean;
+  opus_fec: boolean;
+  opus_dtx: boolean;
+  input_smart_dispatch: boolean;
+  webview_jitter_target_ms: number;
+  diagnostic_mode: boolean;
 };
 
 const defaultSettings: Settings = {
@@ -167,7 +175,7 @@ const defaultSettings: Settings = {
   picture_in_picture: defaultPictureInPicture,
   native_portrait_mode: false,
   native_portrait_gamepad_layout: [],
-  native_low_latency_decoder: false,
+  native_low_latency_decoder: true,
   show_virtual_gamead: false,
   virtual_gamepad_opacity: 0.7,
   custom_virtual_gamepad: '',
@@ -230,6 +238,14 @@ const defaultSettings: Settings = {
   debug: false,
   show_session_report: true,
   preview_features: false,
+  performance_profile: 'adaptive',
+  decoder_mode: 'low_latency',
+  ipv4_only_ice: true,
+  opus_fec: true,
+  opus_dtx: false,
+  input_smart_dispatch: true,
+  webview_jitter_target_ms: 24,
+  diagnostic_mode: false,
 };
 
 let cachedSettings: Settings | null = null;
@@ -263,6 +279,9 @@ export const saveSettings = (settings: Settings) => {
     );
     NativeModules.AudioSettingModule?.setLowLatencyDecoderEnabled?.(
       !!totalSettings.native_low_latency_decoder,
+    );
+    NativeModules.AudioSettingModule?.setDecoderMode?.(
+      totalSettings.decoder_mode || 'low_latency',
     );
   } catch (error) {
     log.warn('sync native settings failed:', error);

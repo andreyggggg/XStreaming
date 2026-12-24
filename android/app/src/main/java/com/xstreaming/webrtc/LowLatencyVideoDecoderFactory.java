@@ -25,7 +25,12 @@ public class LowLatencyVideoDecoderFactory implements VideoDecoderFactory {
         }
 
         if (codecInfo != null && codecInfo.name != null &&
-                (codecInfo.name.equalsIgnoreCase("H264") || codecInfo.name.equalsIgnoreCase("H265") || codecInfo.name.equalsIgnoreCase("HEVC"))) {
+                (codecInfo.name.equalsIgnoreCase("H264")
+                        || codecInfo.name.equalsIgnoreCase("H265")
+                        || codecInfo.name.equalsIgnoreCase("HEVC")
+                        || codecInfo.name.equalsIgnoreCase("VP8")
+                        || codecInfo.name.equalsIgnoreCase("VP9")
+                        || codecInfo.name.equalsIgnoreCase("AV1"))) {
             return new LowLatencyVideoDecoder(decoder);
         }
 

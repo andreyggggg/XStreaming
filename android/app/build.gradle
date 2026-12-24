@@ -113,6 +113,11 @@ android {
             dimension "environment"
             applicationId "com.xstreaming"
         }
+        mod {
+            dimension "environment"
+            applicationId "com.xstreaming.mod"
+            versionName "2.14.0-mod.1"
+        }
     }
     signingConfigs {
         debug {
@@ -268,10 +273,6 @@ dependencies {
     implementation "androidx.webkit:webkit:$webkit_version"
 
     implementation project(':react-native-splash-screen')
-
-    // umeng
-    implementation  'com.umeng.umsdk:common:9.4.7'// required
-    implementation  'com.umeng.umsdk:asms:1.4.1'// required
 
     debugImplementation("com.facebook.flipper:flipper:${FLIPPER_VERSION}")
     debugImplementation("com.facebook.flipper:flipper-network-plugin:${FLIPPER_VERSION}") {

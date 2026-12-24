@@ -44,6 +44,8 @@ import {
 import GamepadFooterHints from '../components/GamepadFooterHints';
 
 import bases from '../common/settings/bases';
+import optimization from '../common/settings/optimization';
+import {buildSettingsForPerformanceProfile} from '../common/performanceProfiles';
 import display from '../common/settings/display';
 import {frameGenSettings} from '../common/settings/framegen';
 import {displayedGuard, frameGenProfile} from '../common/frameGenControls';
@@ -147,6 +149,7 @@ function SettingOptions({navigation, route}) {
       const profile = route.params.frameGenProfile ??
         frameGenProfile(_settings.framegen_backend, _settings.framegen_model);
       const settingsMeta = [
+        ...optimization,
         ...bases,
         ...display,
         ...frameGenSettings(profile, _settings.framegen_backend, t),
@@ -307,6 +310,14 @@ function SettingOptions({navigation, route}) {
         return;
       }
       saveSettings({...getSettings(), ...preset.values, framegen_backend: 'lsfg'});
+      ToastAndroid.show(t('Saved'), ToastAndroid.SHORT);
+      navigation.goBack();
+      return;
+    }
+
+    if (currentMetas?.name === 'performance_profile') {
+      const next = buildSettingsForPerformanceProfile(getSettings(), value as any);
+      saveSettings(next);
       ToastAndroid.show(t('Saved'), ToastAndroid.SHORT);
       navigation.goBack();
       return;

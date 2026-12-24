@@ -26,4 +26,17 @@ public class AudioSettingModule extends ReactContextBaseJavaModule {
     public void setLowLatencyDecoderEnabled(boolean enabled) {
         LowLatencyDecoderConfig.setEnabled(reactContext, enabled);
     }
+
+    @ReactMethod
+    public void setDecoderMode(String mode) {
+        LowLatencyDecoderConfig.setDecoderMode(reactContext, mode);
+    }
+
+    @ReactMethod
+    public void setStreamingPerformanceMode(boolean active) {
+        MainActivity activity = MainActivity.instance;
+        if (activity != null) {
+            activity.setStreamingPerformanceMode(active);
+        }
+    }
 }

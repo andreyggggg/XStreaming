@@ -41,6 +41,7 @@ import xhome from '../common/settings/xhome';
 import sensor from '../common/settings/sensor';
 import server from '../common/settings/server';
 import others from '../common/settings/others';
+import optimization from '../common/settings/optimization';
 import {getSettingsGroup, SettingsGroupId} from '../common/settings/groups';
 
 const {UsbRumbleManager} = NativeModules;
@@ -167,10 +168,28 @@ function SettingsGroupScreen({navigation, route}) {
       }));
 
     switch (groupId) {
+      case 'optimization':
+        return [
+          ...fromMetadata(optimization),
+          {
+            id: 'azure_latency_test',
+            title: t('AzureLatencyTitle'),
+            description: t('AzureLatencyDesc'),
+            onPress: () => navigation.navigate('ServerLatency'),
+          },
+        ];
       case 'bases':
         return fromMetadata(bases);
       case 'xcloud':
-        return fromMetadata(xcloud);
+        return [
+          ...fromMetadata(xcloud),
+          {
+            id: 'azure_latency_test',
+            title: t('AzureLatencyTitle'),
+            description: t('AzureLatencyDesc'),
+            onPress: () => navigation.navigate('ServerLatency'),
+          },
+        ];
       case 'display': {
         const visible = display.filter(
           item => !Platform.isTV || item.name !== 'picture_in_picture',

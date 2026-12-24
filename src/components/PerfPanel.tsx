@@ -177,6 +177,11 @@ const PerfPanel: React.FC<Props> = ({
             {t('DT')}: {performance.decode || '-1'}
           </Text>
         </View>
+        {performance.transport ? (
+          <View style={metricStyle}>
+            <Text style={styles.text}>{performance.transport}</Text>
+          </View>
+        ) : null}
         {battery > -1 && (
           <View style={metricStyle}>
             <Text style={styles.text}>{renderBattery(battery)}</Text>
@@ -312,4 +317,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default PerfPanel;
+export default React.memo(PerfPanel);

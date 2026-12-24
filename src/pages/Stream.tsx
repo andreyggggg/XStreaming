@@ -1006,7 +1006,7 @@ function StreamScreen({ navigation, route }: any) {
       );
     }
 
-    navigation.addListener('beforeRemove', e => {
+    const unsubscribeBeforeRemove = navigation.addListener('beforeRemove', e => {
       stopVibrate();
       if (Platform.isTV) {
         if (e.data.action.type !== 'GO_BACK') {
@@ -1096,6 +1096,7 @@ function StreamScreen({ navigation, route }: any) {
       xCloudApiRef.current = _xCloudApi;
     }
 
+    NativeModules.AudioSettingModule?.setStreamingPerformanceMode?.(true);
     const kernelReadyTimer = setTimeout(() => {
       if (_settings.gamepad_kernal === 'Web') {
         // @ts-ignore
@@ -1109,7 +1110,13 @@ function StreamScreen({ navigation, route }: any) {
     }, 500);
 
     return () => {
+      NativeModules.AudioSettingModule?.setStreamingPerformanceMode?.(false);
+      unsubscribeBeforeRemove && unsubscribeBeforeRemove();
       clearTimeout(kernelReadyTimer);
+      if (playtimeReminderTimerRef.current) {
+        clearTimeout(playtimeReminderTimerRef.current);
+        playtimeReminderTimerRef.current = null;
+      }
       macroSequenceTimersRef.current.forEach(timeoutId =>
         clearTimeout(timeoutId),
       );
@@ -2015,9 +2022,13 @@ function StreamScreen({ navigation, route }: any) {
     } else {
       setShowVirtualGamepad(true);
       if (!isNativeLikeKernel) {
+        if (timer.current) {
+          clearInterval(timer.current);
+          timer.current = null;
+        }
         timer.current = setInterval(() => {
           postData2Webview('gamepad', gpState);
-        }, 1000 / settings.polling_rate);
+        }, Math.max(4, Math.round(1000 / (settings.polling_rate || 62.5))));
       }
     }
   };
@@ -2114,12 +2125,9 @@ function StreamScreen({ navigation, route }: any) {
     }
   };
 
-  if (settings.coop) {
-    settings.gamepad_kernal = 'Web';
-  }
-
+  const effectiveGamepadKernel = settings.coop ? 'Web' : settings.gamepad_kernal;
   const isNativeLikeKernel =
-    settings.gamepad_kernal === 'Native' || settings.gamepad_kernal === 'SDL';
+    effectiveGamepadKernel === 'Native' || effectiveGamepadKernel === 'SDL';
 
   let playtimeDescription = '';
   if (sessionStartTimeRef.current > 0) {
@@ -2493,6 +2501,59 @@ function StreamScreen({ navigation, route }: any) {
           allowsFullscreenVideo={true}
           allowsInlineMediaPlayback={true}
           androidLayerType={'hardware'}
+          injectedJavaScriptBeforeContentLoaded={`(function(){
+            if (window.__xsmWebViewMod) return;
+            window.__xsmWebViewMod = true;
+            var videoJbMs = ${Number((settings as any).webview_jitter_target_ms || 24)};
+            var ipv4Only = ${(settings as any).ipv4_only_ice !== false ? 'true' : 'false'};
+            var OrigPC = window.RTCPeerConnection;
+            if (!OrigPC) return;
+            function applyJb(pc) {
+              try {
+                var rcvrs = pc.getReceivers ? pc.getReceivers() : [];
+                for (var i = 0; i < rcvrs.length; i++) {
+                  var r = rcvrs[i];
+                  if (!r || !r.track) continue;
+                  var isVideo = r.track.kind === 'video';
+                  var targetMs = isVideo ? videoJbMs : 35;
+                  if ('jitterBufferTarget' in r) {
+                    try { r.jitterBufferTarget = targetMs; } catch(e) {}
+                  }
+                  if ('playoutDelayHint' in r) {
+                    try { r.playoutDelayHint = targetMs / 1000; } catch(e) {}
+                  }
+                }
+              } catch(e) {}
+            }
+            function WrappedPC(cfg, constraints) {
+              if (cfg && typeof cfg === 'object') {
+                cfg = Object.assign({bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require'}, cfg);
+              }
+              var pc = new OrigPC(cfg, constraints);
+              pc.addEventListener('track', function() { applyJb(pc); });
+              var jbTimer = setInterval(function() {
+                if (pc.connectionState === 'closed') { clearInterval(jbTimer); return; }
+                applyJb(pc);
+              }, 2500);
+              if (ipv4Only && typeof pc.addIceCandidate === 'function') {
+                var origAdd = pc.addIceCandidate.bind(pc);
+                pc.addIceCandidate = function(cand) {
+                  try {
+                    var s = cand && typeof cand === 'object' ? cand.candidate : String(cand || '');
+                    var p = s.replace(/^a=/, '').trim().split(/\\s+/);
+                    if (p.length >= 6 && p[0].indexOf('candidate:') === 0 && p[4].indexOf(':') !== -1) {
+                      return Promise.resolve();
+                    }
+                  } catch(e) {}
+                  return origAdd(cand);
+                };
+              }
+              return pc;
+            }
+            WrappedPC.prototype = OrigPC.prototype;
+            Object.setPrototypeOf(WrappedPC, OrigPC);
+            window.RTCPeerConnection = WrappedPC;
+          })(); true;`}
           injectedJavaScriptObject={{
             settings,
             streamType: route.params?.streamType,

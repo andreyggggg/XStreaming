@@ -1,6 +1,7 @@
 import webrtcClient from '..';
 import 'fast-text-encoding';
-// import 'text-encoding-polyfill';
+
+const SHARED_TEXT_ENCODER = new TextEncoder();
 
 export default class BaseChannel {
   _client: webrtcClient;
@@ -28,10 +29,6 @@ export default class BaseChannel {
     );
     this.setState('connected');
   }
-
-  // onMessage(event) {
-  //     console.log('xSDK channel/base.js - ['+this._channelName+'] onMessage:', event)
-  // }
 
   onClosing(event: any) {
     console.log(
@@ -72,15 +69,7 @@ export default class BaseChannel {
       }
 
       if (typeof data === 'string') {
-        data = new TextEncoder().encode(data);
-        // if (this._channelName !== 'input') {
-        //   console.log(
-        //     'Channel/Base.ts - [' +
-        //       this._channelName +
-        //       '] Sending encode data:',
-        //     data,
-        //   );
-        // }
+        data = SHARED_TEXT_ENCODER.encode(data);
       }
 
       if (channel.readyState === 'open') {

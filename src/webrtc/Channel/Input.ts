@@ -113,28 +113,32 @@ export default class InputChannel extends BaseChannel {
     const pollRate = this.getClient()._polling_rate || 62.5;
 
     this._inputInterval = setInterval(() => {
-      const metadataQueue = this.getMetadataQueue();
-      const gamepadQueue = this.getGamepadQueue();
-      const pointerQueue = this.getPointerQueue();
+      this.flushNow();
+    }, Math.max(4, Math.round(1000 / pollRate)));
+  }
 
-      if (
-        metadataQueue.length !== 0 ||
-        gamepadQueue.length !== 0 ||
-        pointerQueue.length !== 0
-      ) {
-        this._inputSequenceNum++;
-        const packet = new InputPacket(this._inputSequenceNum);
-        packet.setData(
-          metadataQueue,
-          gamepadQueue,
-          pointerQueue,
-          this._serverWidth,
-          this._serverHeight,
-        );
+  flushNow() {
+    const metadataQueue = this.getMetadataQueue();
+    const gamepadQueue = this.getGamepadQueue();
+    const pointerQueue = this.getPointerQueue();
 
-        this.send(packet.toBuffer());
-      }
-    }, 1000 / pollRate); // 16 ms = 1 frame (1000/60)
+    if (
+      metadataQueue.length !== 0 ||
+      gamepadQueue.length !== 0 ||
+      pointerQueue.length !== 0
+    ) {
+      this._inputSequenceNum++;
+      const packet = new InputPacket(this._inputSequenceNum);
+      packet.setData(
+        metadataQueue,
+        gamepadQueue,
+        pointerQueue,
+        this._serverWidth,
+        this._serverHeight,
+      );
+
+      this.send(packet.toBuffer());
+    }
   }
 
   onMessage(event: any) {
@@ -187,13 +191,27 @@ export default class InputChannel extends BaseChannel {
   }
 
   onClose(event: any) {
-    clearInterval(this._inputInterval);
+    if (this._inputInterval) {
+      clearInterval(this._inputInterval);
+      this._inputInterval = null;
+    }
 
     super.onClose(event);
     console.log(
       'Channel/Input.ts - [' + this._channelName + '] onClose:',
       event,
     );
+  }
+
+  destroy() {
+    if (this._inputInterval) {
+      clearInterval(this._inputInterval);
+      this._inputInterval = null;
+    }
+    this._gamepadFrames.length = 0;
+    this._pointerFrames.length = 0;
+    this._frameMetadataQueue.length = 0;
+    super.destroy();
   }
 
   getGamepadQueue(size = 30) {

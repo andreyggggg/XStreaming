@@ -103,9 +103,9 @@ export default class StreamingToken extends Token<StreamingTokenData> {
     });
 
     if (!finalRegion) {
-      finalRegion = this.data.offeringSettings?.regions?.find(
-        region => region.isDefault,
-      );
+      finalRegion =
+        this.data.offeringSettings?.regions?.find(region => region.isDefault) ||
+        this.data.offeringSettings?.regions?.[0];
     }
 
     return finalRegion;

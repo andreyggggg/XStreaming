@@ -54,18 +54,26 @@ export default class ChatChannel extends BaseChannel {
   }
 
   onMessage(event: any) {
-    console.log(
-      'Channel/Chat.ts - [' + this._channelName + '] onMessage:',
-      event,
-    );
-
-    const jsonMessage = JSON.parse(event.data);
-    console.log('Channel/Chat.ts - Received json:', jsonMessage);
+    try {
+      const jsonMessage = JSON.parse(event.data);
+      console.log('Channel/Chat.ts - Received json:', jsonMessage);
+    } catch (err) {
+      console.warn('Channel/Chat.ts - Failed to parse message:', err);
+    }
   }
 
   onClose(event: any) {
+    this.stopLocalMicStream();
+    this.isCapturing = false;
+    this.isPaused = true;
     super.onClose(event);
-    // console.log('Channel/Control.ts - ['+this._channelName+'] onClose:', event)
+  }
+
+  destroy() {
+    this.stopLocalMicStream();
+    this.isCapturing = false;
+    this.isPaused = true;
+    super.destroy();
   }
 
   async startMic() {

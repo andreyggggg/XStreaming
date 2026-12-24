@@ -63,6 +63,7 @@ public class FsrVideoProcessor implements VideoProcessor {
     private boolean mobileHasSharpness;
     private boolean mobileHasHdrToneMap;
     private boolean twoPassFailureLogged;
+    private final float[] inputSizeScratch = new float[2];
 
     private volatile boolean fsrEnabled = true;
     private volatile String enhancementMode = MODE_NATURAL;
@@ -436,9 +437,9 @@ public class FsrVideoProcessor implements VideoProcessor {
 
         float[] inputTextureSize = null;
         if (needInputSize) {
-            inputTextureSize = (frameWidth > 0 && frameHeight > 0)
-                    ? new float[]{frameWidth, frameHeight}
-                    : new float[]{0f, 0f};
+            inputSizeScratch[0] = (frameWidth > 0 && frameHeight > 0) ? frameWidth : 0f;
+            inputSizeScratch[1] = (frameWidth > 0 && frameHeight > 0) ? frameHeight : 0f;
+            inputTextureSize = inputSizeScratch;
         }
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffers[0]);
@@ -517,9 +518,9 @@ public class FsrVideoProcessor implements VideoProcessor {
 
         float[] inputTextureSize = null;
         if (needInputSize) {
-            inputTextureSize = (frameWidth > 0 && frameHeight > 0)
-                    ? new float[]{frameWidth, frameHeight}
-                    : new float[]{0f, 0f};
+            inputSizeScratch[0] = (frameWidth > 0 && frameHeight > 0) ? frameWidth : 0f;
+            inputSizeScratch[1] = (frameWidth > 0 && frameHeight > 0) ? frameHeight : 0f;
+            inputTextureSize = inputSizeScratch;
         }
 
         try {
@@ -564,10 +565,9 @@ public class FsrVideoProcessor implements VideoProcessor {
             GlProgram program = ensureSharpenProgram();
             program.use();
             program.setSamplerTexIdUniform("inputTexture", frameTexture, 0);
-            program.setFloatsUniform(
-                    "inputTextureSize",
-                    new float[]{frameWidth, frameHeight}
-            );
+            inputSizeScratch[0] = frameWidth;
+            inputSizeScratch[1] = frameHeight;
+            program.setFloatsUniform("inputTextureSize", inputSizeScratch);
             program.setFloatsUniform("uTexTransform", transformMatrix);
             program.setFloatUniform("sharpness", mobileSharpness * strengthScale);
             program.setFloatUniform(

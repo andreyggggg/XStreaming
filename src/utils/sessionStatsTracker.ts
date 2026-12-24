@@ -115,12 +115,12 @@ class SessionStatsTracker {
   private _streamType: string = '';
   private _accountTier: string = '';
 
-  private _rttSamples: number[] = [];
-  private _bitrateSamples: number[] = [];
-  private _packetLossSamples: number[] = [];
-  private _jitterSamples: number[] = [];
-  private _fpsSamples: number[] = [];
-  private _decodeSamples: number[] = [];
+  private _rttAcc = {count: 0, sum: 0, max: 0};
+  private _bitrateAcc = {count: 0, sum: 0, max: 0};
+  private _packetLossAcc = {count: 0, sum: 0, max: 0};
+  private _jitterAcc = {count: 0, sum: 0, max: 0};
+  private _fpsAcc = {count: 0, sum: 0, max: 0};
+  private _decodeAcc = {count: 0, sum: 0, max: 0};
   private _maxBytesReceived: number = 0;
   private _maxBytesSent: number = 0;
 
@@ -178,12 +178,12 @@ class SessionStatsTracker {
         } catch {}
       }
 
-      this._rttSamples = [];
-      this._bitrateSamples = [];
-      this._packetLossSamples = [];
-      this._jitterSamples = [];
-      this._fpsSamples = [];
-      this._decodeSamples = [];
+      this._rttAcc = {count: 0, sum: 0, max: 0};
+      this._bitrateAcc = {count: 0, sum: 0, max: 0};
+      this._packetLossAcc = {count: 0, sum: 0, max: 0};
+      this._jitterAcc = {count: 0, sum: 0, max: 0};
+      this._fpsAcc = {count: 0, sum: 0, max: 0};
+      this._decodeAcc = {count: 0, sum: 0, max: 0};
       this._maxBytesReceived = 0;
       this._maxBytesSent = 0;
       this._lastReport = null;
@@ -231,21 +231,26 @@ class SessionStatsTracker {
     try {
       if (!this._isActive || !sample) return;
 
-      const pushBounded = (arr: number[], val: number | null, minVal: number = 0) => {
+      const recordAcc = (
+        acc: {count: number; sum: number; max: number},
+        val: number | null,
+        minVal: number = 0,
+      ) => {
         if (val !== null && val >= minVal) {
-          if (arr.length >= 300) {
-            arr.shift();
+          acc.count += 1;
+          acc.sum += val;
+          if (val > acc.max) {
+            acc.max = val;
           }
-          arr.push(val);
         }
       };
 
-      pushBounded(this._rttSamples, parseNumeric(sample.rtt), 0);
-      pushBounded(this._bitrateSamples, parseNumeric(sample.bitrate), 0.001);
-      pushBounded(this._packetLossSamples, parseNumeric(sample.packetLoss), 0);
-      pushBounded(this._jitterSamples, parseNumeric(sample.jitter), 0);
-      pushBounded(this._fpsSamples, parseNumeric(sample.fps), 0.001);
-      pushBounded(this._decodeSamples, parseNumeric(sample.decode), 0);
+      recordAcc(this._rttAcc, parseNumeric(sample.rtt), 0);
+      recordAcc(this._bitrateAcc, parseNumeric(sample.bitrate), 0.001);
+      recordAcc(this._packetLossAcc, parseNumeric(sample.packetLoss), 0);
+      recordAcc(this._jitterAcc, parseNumeric(sample.jitter), 0);
+      recordAcc(this._fpsAcc, parseNumeric(sample.fps), 0.001);
+      recordAcc(this._decodeAcc, parseNumeric(sample.decode), 0);
 
       if (typeof sample.bytesReceived === 'number' && sample.bytesReceived > this._maxBytesReceived) {
         this._maxBytesReceived = sample.bytesReceived;
@@ -282,32 +287,31 @@ class SessionStatsTracker {
       return null;
     }
 
-    const avg = (arr: number[], fallback: number = 0): number => {
-      if (arr.length === 0) return fallback;
-      const sum = arr.reduce((acc, curr) => acc + curr, 0);
-      return sum / arr.length;
+    const avg = (acc: {count: number; sum: number}, fallback: number = 0): number => {
+      if (acc.count === 0) return fallback;
+      return acc.sum / acc.count;
     };
 
-    const max = (arr: number[], fallback: number = 0): number => {
-      if (arr.length === 0) return fallback;
-      return Math.max(...arr);
+    const max = (acc: {count: number; max: number}, fallback: number = 0): number => {
+      if (acc.count === 0) return fallback;
+      return acc.max;
     };
 
-    const latencyAvg = Math.round(avg(this._rttSamples, 45));
-    const latencyPeak = Math.round(max(this._rttSamples, latencyAvg));
+    const latencyAvg = Math.round(avg(this._rttAcc, 45));
+    const latencyPeak = Math.round(max(this._rttAcc, latencyAvg));
 
-    const bitrateAvg = parseFloat(avg(this._bitrateSamples, 10).toFixed(1));
-    const bitratePeak = parseFloat(max(this._bitrateSamples, bitrateAvg).toFixed(1));
+    const bitrateAvg = parseFloat(avg(this._bitrateAcc, 10).toFixed(1));
+    const bitratePeak = parseFloat(max(this._bitrateAcc, bitrateAvg).toFixed(1));
 
-    const packetLossAvg = parseFloat(avg(this._packetLossSamples, 0).toFixed(2));
-    const packetLossPeak = parseFloat(max(this._packetLossSamples, packetLossAvg).toFixed(2));
+    const packetLossAvg = parseFloat(avg(this._packetLossAcc, 0).toFixed(2));
+    const packetLossPeak = parseFloat(max(this._packetLossAcc, packetLossAvg).toFixed(2));
 
-    const jitterAvg = parseFloat(avg(this._jitterSamples, 1).toFixed(1));
-    const jitterPeak = parseFloat(max(this._jitterSamples, jitterAvg).toFixed(1));
+    const jitterAvg = parseFloat(avg(this._jitterAcc, 1).toFixed(1));
+    const jitterPeak = parseFloat(max(this._jitterAcc, jitterAvg).toFixed(1));
 
-    const fpsAvg = parseFloat(avg(this._fpsSamples, 60).toFixed(1));
-    const decodeAvg = parseFloat(avg(this._decodeSamples, 6).toFixed(1));
-    const decodePeak = parseFloat(max(this._decodeSamples, decodeAvg).toFixed(1));
+    const fpsAvg = parseFloat(avg(this._fpsAcc, 60).toFixed(1));
+    const decodeAvg = parseFloat(avg(this._decodeAcc, 6).toFixed(1));
+    const decodePeak = parseFloat(max(this._decodeAcc, decodeAvg).toFixed(1));
 
     // Total download & upload usage calculation
     let totalDownloadBytes = this._maxBytesReceived;

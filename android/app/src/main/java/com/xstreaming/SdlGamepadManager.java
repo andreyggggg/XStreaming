@@ -29,9 +29,12 @@ public class SdlGamepadManager extends ReactContextBaseJavaModule {
     private static final SparseBooleanArray USED_CONTROLLER_INDICES = new SparseBooleanArray();
     private static final SparseIntArray LAST_HAT_X_BY_DEVICE_ID = new SparseIntArray();
     private static final SparseIntArray LAST_HAT_Y_BY_DEVICE_ID = new SparseIntArray();
+    private static final android.util.SparseArray<float[]> LAST_AXES_BY_DEVICE_ID = new android.util.SparseArray<>();
+    private static final float AXIS_DELTA_EPSILON = 0.004f;
     private static ReactApplicationContext reactContext;
     private static boolean active = false;
     private static boolean sdlLibraryLoaded = false;
+    private static volatile float configuredDeadZone = 0.05f;
 
     public SdlGamepadManager(ReactApplicationContext context) {
         super(context);
@@ -48,6 +51,8 @@ public class SdlGamepadManager extends ReactContextBaseJavaModule {
         ensureSdlLibraryLoaded();
         synchronized (LOCK) {
             active = true;
+            configuredDeadZone = (float) Math.max(0.0, Math.min(0.45, deadZone));
+            LAST_AXES_BY_DEVICE_ID.clear();
             pollInputDevicesLocked();
         }
         promise.resolve(true);
@@ -61,6 +66,7 @@ public class SdlGamepadManager extends ReactContextBaseJavaModule {
             USED_CONTROLLER_INDICES.clear();
             LAST_HAT_X_BY_DEVICE_ID.clear();
             LAST_HAT_Y_BY_DEVICE_ID.clear();
+            LAST_AXES_BY_DEVICE_ID.clear();
         }
     }
 
@@ -232,11 +238,50 @@ public class SdlGamepadManager extends ReactContextBaseJavaModule {
         return clamp(value, 0f, 1f);
     }
 
+    private static float[] getOrCreateLastAxes(int deviceId) {
+        synchronized (LOCK) {
+            float[] last = LAST_AXES_BY_DEVICE_ID.get(deviceId);
+            if (last == null) {
+                // [lt, rt, lx, ly, rx, ry]
+                last = new float[]{-1f, -1f, 999f, 999f, 999f, 999f};
+                LAST_AXES_BY_DEVICE_ID.put(deviceId, last);
+            }
+            return last;
+        }
+    }
+
+    private static float applyStickDeadZone(float value) {
+        float dz = configuredDeadZone;
+        if (dz <= 0f) {
+            return value;
+        }
+        float abs = Math.abs(value);
+        if (abs < dz) {
+            return 0f;
+        }
+        float scaled = (abs - dz) / (1f - dz);
+        return value < 0f ? -clamp(scaled, 0f, 1f) : clamp(scaled, 0f, 1f);
+    }
+
+    private static boolean axisChanged(float current, float previous) {
+        return Math.abs(current - previous) >= AXIS_DELTA_EPSILON
+                || (current == 0f && previous != 0f);
+    }
+
     private static void emitTrigger(MotionEvent event) {
+        float lt = trigger(event, MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE);
+        float rt = trigger(event, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS);
+        float[] last = getOrCreateLastAxes(event.getDeviceId());
+        if (!axisChanged(lt, last[0]) && !axisChanged(rt, last[1])) {
+            return;
+        }
+        last[0] = lt;
+        last[1] = rt;
+
         WritableMap params = Arguments.createMap();
         params.putString("kernel", "SDL");
-        params.putDouble("leftTrigger", trigger(event, MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE));
-        params.putDouble("rightTrigger", trigger(event, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS));
+        params.putDouble("leftTrigger", lt);
+        params.putDouble("rightTrigger", rt);
         putControllerInfo(params, event);
         sendEvent("onTrigger", params);
     }
@@ -251,12 +296,26 @@ public class SdlGamepadManager extends ReactContextBaseJavaModule {
             rightStickYAxis = MotionEvent.AXIS_RY;
         }
 
+        float lx = applyStickDeadZone(axis(event, MotionEvent.AXIS_X));
+        float ly = applyStickDeadZone(axis(event, MotionEvent.AXIS_Y));
+        float rx = applyStickDeadZone(axisWithFallback(event, rightStickXAxis, MotionEvent.AXIS_RX));
+        float ry = applyStickDeadZone(axisWithFallback(event, rightStickYAxis, MotionEvent.AXIS_RY));
+        float[] last = getOrCreateLastAxes(event.getDeviceId());
+        if (!axisChanged(lx, last[2]) && !axisChanged(ly, last[3])
+                && !axisChanged(rx, last[4]) && !axisChanged(ry, last[5])) {
+            return;
+        }
+        last[2] = lx;
+        last[3] = ly;
+        last[4] = rx;
+        last[5] = ry;
+
         WritableMap params = Arguments.createMap();
         params.putString("kernel", "SDL");
-        params.putDouble("leftStickX", axis(event, MotionEvent.AXIS_X));
-        params.putDouble("leftStickY", axis(event, MotionEvent.AXIS_Y));
-        params.putDouble("rightStickX", axisWithFallback(event, rightStickXAxis, MotionEvent.AXIS_RX));
-        params.putDouble("rightStickY", axisWithFallback(event, rightStickYAxis, MotionEvent.AXIS_RY));
+        params.putDouble("leftStickX", lx);
+        params.putDouble("leftStickY", ly);
+        params.putDouble("rightStickX", rx);
+        params.putDouble("rightStickY", ry);
         putControllerInfo(params, event);
         sendEvent("onStickMove", params);
     }

@@ -11,6 +11,7 @@ const bases = [
     description: t('Set language of XStreaming'),
     data: [
       {value: 'en', text: 'English'},
+      {value: 'ru', text: 'Русский'},
       {value: 'id', text: 'Bahasa Indonesia'},
       {value: 'de', text: 'Deutsch'},
       {value: 'es', text: 'Español'},
@@ -82,7 +83,7 @@ const bases = [
       {value: 'en-US', text: 'English (United States)'},
       {value: 'es-ES', text: 'Spanish (Spain)'},
       {value: 'es-MX', text: 'Spanish (Mexico)'},
-      {value: 'fi-FI', text: 'Swedish'},
+      {value: 'fi-FI', text: 'Finnish'},
       {value: 'fr-FR', text: 'French'},
       {value: 'he-IL', text: 'Hebrew'},
       {value: 'hu-HU', text: 'Hungarian'},

@@ -41,6 +41,7 @@ public class DelegatingAudioTrack extends AudioTrack {
         this.mChannelCount = delegate.getChannelCount() > 0 ? delegate.getChannelCount() : 2;
         try {
             super.pause();
+            super.release();
         } catch (Throwable ignored) {
         }
     }

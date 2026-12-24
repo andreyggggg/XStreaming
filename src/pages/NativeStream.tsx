@@ -43,6 +43,8 @@ import {
 import {saveSettings as saveGamepadLayout} from '../store/gamepadStore';
 import {useTranslation} from 'react-i18next';
 import webRTCClient from '../webrtc';
+import {reorderVideoCodecsInSdp} from '../webrtc/sdpOptimizer';
+import {getPerformanceProfileConfig} from '../common/performanceProfiles';
 import {debugFactory} from '../utils/debug';
 import {GAMEPAD_MAPING} from '../common';
 import {XBOX_360_GAMEPAD_MAPING} from '../common/usbGamepadMaping';
@@ -1459,7 +1461,7 @@ export function NativeStreamScreenBase({
   const scheduleReconnect = React.useCallback(() => {
     stopAudioHaptics();
     if (
-      route.params?.streamType !== 'cloud' ||
+      (route.params?.streamType !== 'cloud' && route.params?.streamType !== 'home') ||
       isRequestExit.current ||
       serverDisconnectHandledRef.current ||
       !isConnected.current
@@ -1467,7 +1469,7 @@ export function NativeStreamScreenBase({
       return false;
     }
 
-    if (isOutOfPlaytimeLikely()) {
+    if (route.params?.streamType === 'cloud' && isOutOfPlaytimeLikely()) {
       handleServerInitiatedDisconnect('KickForOutOfStreamingTime');
       return true;
     }
@@ -1480,7 +1482,12 @@ export function NativeStreamScreenBase({
       return true;
     }
 
-    if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+    const activeProfile = getPerformanceProfileConfig(
+      (getSettings() as any).performance_profile,
+    );
+    const maxAttempts = Math.max(MAX_RECONNECT_ATTEMPTS, activeProfile.reconnectMaxAttempts);
+
+    if (reconnectAttemptsRef.current >= maxAttempts) {
       reconnectExhaustedRef.current = true;
       setLoading(true);
       Alert.alert(t('Warning'), t('Reconnected failed'), [
@@ -1496,11 +1503,18 @@ export function NativeStreamScreenBase({
     }
 
     reconnectAttemptsRef.current += 1;
+    const backoffDelay = Math.min(
+      5000,
+      Math.round(
+        (activeProfile.reconnectBaseDelayMs || RECONNECT_INTERVAL_MS) *
+          Math.pow(1.35, Math.min(reconnectAttemptsRef.current - 1, 6)),
+      ),
+    );
     setLoading(true);
     setLoadingText(
       `${t('Connecting...')} (${
         reconnectAttemptsRef.current
-      }/${MAX_RECONNECT_ATTEMPTS})`,
+      }/${maxAttempts})`,
     );
 
     reconnectTimerRef.current = setTimeout(() => {
@@ -1509,7 +1523,7 @@ export function NativeStreamScreenBase({
       if (!isRequestExit.current) {
         setWebrtcClient(new webRTCClient());
       }
-    }, RECONNECT_INTERVAL_MS);
+    }, backoffDelay);
 
     return true;
   }, [
@@ -1526,6 +1540,7 @@ export function NativeStreamScreenBase({
 
   React.useEffect(() => {
     GamepadManager.setCurrentScreen('stream');
+    NativeModules.AudioSettingModule?.setStreamingPerformanceMode?.(true);
     suspendGamepadNavigation();
     const isUsbMode = route.params?.isUsbMode || false;
     const usbController = route.params?.usbController || 'Xbox360Controller';
@@ -1662,6 +1677,13 @@ export function NativeStreamScreenBase({
       'change',
       async state => {
         appStateRef.current = state;
+        if (state === 'background' || state === 'inactive') {
+          // Clear held buttons/sticks when switching apps to prevent stuck input
+          resetGamepadState(gpState, 0);
+          manualLeftThumbPressedRef.current = false;
+          autoSprintLeftThumbPressedRef.current = false;
+          stopVibrate();
+        }
         if (state === 'active') {
           // Time spent in the background must not count as missing video.
           const now = getFrameFeedbackNowMs();
@@ -1671,6 +1693,11 @@ export function NativeStreamScreenBase({
             resolutionGuardFallbackAtRef.current = now;
           } else if (resolutionGuardStageRef.current === 'reconnect_sent') {
             resolutionGuardReconnectAtRef.current = now;
+          }
+          // Nudge WebRTC ICE recovery if connection stalled while backgrounded
+          const pcState = webrtcClient?._webrtcClient?.connectionState;
+          if (isConnected.current && pcState === 'disconnected') {
+            webrtcClient.restartIce();
           }
         }
         if (
@@ -2630,105 +2657,7 @@ export function NativeStreamScreenBase({
       setLoadingText(`${t('Connecting...')}`);
 
       const setCodec = sdp => {
-        const codec = _settings.codec;
-        const codecArr = codec.split('-');
-        const mimeType = codecArr[0]; // H264
-        const profiles = codecArr[1]; // ['4d'] 4d = high, 42e = mid, 420 = low
-
-        if (!mimeType || !profiles) {
-          return sdp;
-        }
-        const capabilities = RTCRtpReceiver.getCapabilities('video');
-
-        if (capabilities === null) {
-          return sdp;
-        }
-
-        const codecs: any = capabilities.codecs;
-        const prefCodecs: any = [];
-
-        for (let i = 0; i < codecs.length; i++) {
-          if (codecs[i].mimeType === mimeType) {
-            if (profiles.length > 0) {
-              for (let j = 0; j < profiles.length; j++) {
-                if (
-                  codecs[i].sdpFmtpLine?.indexOf(
-                    'profile-level-id=' + profiles[j],
-                  ) !== -1
-                ) {
-                  console.log(
-                    'Adding codec as preference:',
-                    codecs[i],
-                    profiles[j],
-                  );
-                  prefCodecs.push(codecs[i]);
-                }
-              }
-            } else {
-              console.log('Adding codec as preference:', codecs[i]);
-              prefCodecs.push(codecs[i]);
-            }
-          }
-        }
-
-        if (prefCodecs.length === 0) {
-          console.log(
-            'setCodec() No video codec matches with mimetype:',
-            mimeType,
-          );
-          return sdp;
-        }
-
-        if (mimeType.indexOf('H264') > -1) {
-          // High=4d Medium=42e Low=420
-          const h264Pattern = /a=fmtp:(\d+).*profile-level-id=([0-9a-f]{6})/g;
-          const profilePrefix = profiles[0];
-          const preferredCodecIds: any = [];
-          // Find all H.264 codec profile IDs
-          const matches = sdp.matchAll(h264Pattern) || [];
-          for (const match of matches) {
-            const id = match[1];
-            const profileId = match[2];
-
-            if (profileId.startsWith(profilePrefix)) {
-              preferredCodecIds.push(id);
-            }
-          }
-          // No preferred IDs found
-          if (!preferredCodecIds.length) {
-            return sdp;
-          }
-
-          const lines = sdp.split('\r\n');
-          for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-            const line = lines[lineIndex];
-            if (!line.startsWith('m=video')) {
-              continue;
-            }
-
-            // https://datatracker.ietf.org/doc/html/rfc4566#section-5.14
-            // m=<media> <port> <proto> <fmt>
-            // m=video 9 UDP/TLS/RTP/SAVPF 127 39 102 104 106 108
-            const tmp = line.trim().split(' ');
-
-            // Get array of <fmt>
-            // ['127', '39', '102', '104', '106', '108']
-            let ids = tmp.slice(3);
-
-            // Remove preferred IDs in the original array
-            ids = ids.filter(item => !preferredCodecIds.includes(item));
-
-            // Put preferred IDs at the beginning
-            ids = preferredCodecIds.concat(ids);
-
-            // Update line's content
-            lines[lineIndex] = tmp.slice(0, 3).concat(ids).join(' ');
-
-            break;
-          }
-
-          return lines.join('\r\n');
-        }
+        return reorderVideoCodecsInSdp(sdp, _settings.codec);
       };
 
       const handleQueueProgress = (info: {
@@ -2958,6 +2887,7 @@ export function NativeStreamScreenBase({
       manualLeftThumbPressedRef.current = false;
       autoSprintLeftThumbPressedRef.current = false;
       syncLeftThumbButton(gpState);
+      NativeModules.AudioSettingModule?.setStreamingPerformanceMode?.(false);
       GamepadManager.setCurrentScreen('');
       resumeGamepadNavigation();
       SdlGamepadManager?.stopController?.();
@@ -3816,18 +3746,14 @@ export function NativeStreamScreenBase({
         if (hold_buttons.includes(item)) {
           return;
         }
-        setTimeout(() => {
-          setManualLeftThumbPressed(false);
-        }, 50);
+        setManualLeftThumbPressed(false);
         return;
       }
 
       if (hold_buttons.includes(item)) {
         return;
       }
-      setTimeout(() => {
-        gpState[item] = 0;
-      }, 50);
+      gpState[item] = 0;
     });
   };
 

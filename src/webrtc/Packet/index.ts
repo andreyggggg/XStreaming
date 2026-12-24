@@ -384,29 +384,36 @@ export default class InputPacket {
   }
 
   _normalizeTriggerValue(e: any) {
-    if (e < 0) {
-      return this._convertToUInt16(0);
+    if (e <= 0 || !Number.isFinite(e)) {
+      return 0;
     }
-    const t = 65535 * e,
-      a = t > 65535 ? 65535 : t;
+    const t = 65535 * e;
+    const a = t > 65535 ? 65535 : t;
     return this._convertToUInt16(a);
   }
 
   _normalizeAxisValue(e: any) {
-    const t = this._convertToInt16(32767),
-      a = this._convertToInt16(-32767),
-      n = e * t;
-    return n > t ? t : n < a ? a : this._convertToInt16(n);
+    if (!Number.isFinite(e)) {
+      return 0;
+    }
+    const n = e * 32767;
+    if (n > 32767) {
+      return 32767;
+    }
+    if (n < -32767) {
+      return -32767;
+    }
+    return this._convertToInt16(n);
   }
 
   _convertToInt16(e: any) {
-    const int = new Int16Array(1);
-    return (int[0] = e), int[0];
+    // Bit-for-bit equivalent to (new Int16Array([e]))[0] without heap allocation
+    return ((e | 0) << 16) >> 16;
   }
 
   _convertToUInt16(e: any) {
-    const int = new Uint16Array(1);
-    return (int[0] = e), int[0];
+    // Bit-for-bit equivalent to (new Uint16Array([e]))[0] without heap allocation
+    return (e | 0) & 0xffff;
   }
 
   _clampUint8(value: number) {

@@ -779,5 +779,45 @@ export default {
       'Your session was disconnected due to inactivity.',
     'You will be disconnected soon due to inactivity':
       'You will be disconnected soon due to inactivity',
+    OptimizationSettings: 'Optimization (Mod)',
+    PerformanceProfileTitle: 'Performance Profile',
+    PerformanceProfileDesc:
+      'One-tap preset tuning MediaCodec decoder, WebRTC, input dispatch, and diagnostics for your Android device and network',
+    profile_ultra_low_latency: 'Ultra-Low Latency',
+    profile_ultra_low_latency_desc:
+      'Ultra-Low MediaCodec, 125Hz smart input, IPv4-only ICE, minimal jitter buffer',
+    profile_adaptive: 'Adaptive (Recommended)',
+    profile_adaptive_desc:
+      'Low-Latency MediaCodec, balanced WebRTC and smart 62.5Hz input dispatch',
+    profile_max_stability: 'Max Stability',
+    profile_max_stability_desc:
+      'Conservative standard decoder, larger jitter buffer, extended auto-reconnect',
+    profile_diagnostic: 'Diagnostic Mode',
+    profile_diagnostic_desc:
+      'Adaptive base + live HUD metrics (RTT, Jitter, Decode, UDP/TCP/RELAY) and session report',
+    DecoderModeTitle: 'MediaCodec Decoder Mode',
+    DecoderModeDesc:
+      'Controls Android hardware video decoder low-latency and vendor flags',
+    DecoderModeUltra: 'Ultra-Low Latency (Operating Rate + Vendor)',
+    DecoderModeLowLatency: 'Low Latency (KEY_LOW_LATENCY)',
+    DecoderModeStandard: 'Standard (Max Compatibility)',
+    Ipv4OnlyIceTitle: 'IPv4-Only WebRTC ICE',
+    Ipv4OnlyIceDesc:
+      'Filters IPv6 ICE candidates to avoid connection stalls on mobile VPNs and proxies',
+    InputSmartDispatchTitle: 'Smart Input Dispatch',
+    InputSmartDispatchDesc:
+      'Sends button/stick changes immediately and suppresses duplicate idle frames',
+    OpusFecTitle: 'Opus FEC (Audio Packet Loss Recovery)',
+    OpusFecDesc: 'Enables in-band forward error correction for smoother audio on mobile networks',
+    OpusDtxTitle: 'Opus DTX (Silence Compression)',
+    OpusDtxDesc: 'Reduces audio bandwidth during silence (keep off for smoothest audio)',
+    WebViewJitterTitle: 'WebView Jitter Buffer Target',
+    WebViewJitterDesc: 'Target video jitter buffer delay when using Chromium WebView engine',
+    AzureLatencyTitle: 'Azure Server Latency Test (Personal IP)',
+    AzureLatencyDesc:
+      'Measures real HTTPS Keep-Alive RTT and jitter to 20 xCloud Azure datacenters from your current IP',
+    FastestServer: 'Fastest Server for Your IP',
+    Testing: 'Testing',
+    RetestServers: 'Retest Servers',
   },
 };

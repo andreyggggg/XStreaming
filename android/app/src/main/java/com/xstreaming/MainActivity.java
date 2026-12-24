@@ -106,13 +106,12 @@ class Dpad {
   }
 
   public static boolean isDpadDevice(InputEvent event) {
-    // Check that input comes from a device with directional pads.
-    if ((event.getSource() & InputDevice.SOURCE_DPAD)
-            != InputDevice.SOURCE_DPAD) {
-      return true;
-    } else {
+    if (event == null) {
       return false;
     }
+    int source = event.getSource();
+    return (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
+           (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
   }
 }
 
@@ -120,6 +119,7 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
 
   public static MainActivity instance;
   private boolean autoPipEnabled = false;
+  private boolean usbServiceBound = false;
 
   private final Vector2d inputVector = new Vector2d();
 
@@ -134,6 +134,7 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
     double lastLeftStickY = 999.0;
     double lastRightStickX = 999.0;
     double lastRightStickY = 999.0;
+    int lastDpadMask = -1;
   }
   private final SparseArray<ControllerMotionState> motionStateByDeviceId = new SparseArray<>();
 
@@ -146,7 +147,7 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
   private final BroadcastReceiver menuNavReceiver = new BroadcastReceiver() {
     @Override
     public void onReceive(Context context, Intent intent) {
-      if ("com.xstreaming.ACTION_MENU_NAV".equals(intent.getAction())) {
+      if (intent != null && "com.xstreaming.ACTION_MENU_NAV".equals(intent.getAction())) {
         String action = intent.getStringExtra("action");
         if (action != null) {
           emitMenuNavigation(action);
@@ -286,7 +287,10 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
   }
 
   private int handleRemapping(int keyCode, KeyEvent event, String type) {
-    InputDevice inputDevice = event.getDevice();
+    InputDevice inputDevice = event != null ? event.getDevice() : null;
+    if (inputDevice == null) {
+      return keyCode;
+    }
     // Joycon left
     if (inputDevice.getVendorId() == 0x057e && inputDevice.getProductId() == 0x2006) {
       switch (event.getScanCode())
@@ -576,7 +580,7 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
 
   @Override
   public boolean onGenericMotionEvent(MotionEvent event) {
-    InputDevice inputDevice = event.getDevice();
+    InputDevice inputDevice = event != null ? event.getDevice() : null;
 
     String currentScreen = GamepadManager.getCurrentScreen();
 
@@ -593,35 +597,52 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
       return true;
     }
 
-    // DPAD
+    int deviceId = event.getDeviceId();
+    ControllerMotionState motionState;
+    synchronized (controllerIndexLock) {
+      motionState = motionStateByDeviceId.get(deviceId);
+      if (motionState == null) {
+        motionState = new ControllerMotionState();
+        motionStateByDeviceId.put(deviceId, motionState);
+      }
+    }
+
+    // DPAD (edge-triggered via bitmask to avoid RN bridge flooding on stick movement)
     if (Dpad.isDpadDevice(event) && event instanceof MotionEvent) {
       MotionEvent motionEvent = (MotionEvent) event;
       float xaxis = motionEvent.getAxisValue(MotionEvent.AXIS_HAT_X);
       float yaxis = motionEvent.getAxisValue(MotionEvent.AXIS_HAT_Y);
-      List<Integer> pressedDirections = new ArrayList<>();
-
+      int dpadMask = 0;
       if (Float.compare(xaxis, -1.0f) == 0) {
-        pressedDirections.add(KeyEvent.KEYCODE_DPAD_LEFT);
+        dpadMask |= 1;
       } else if (Float.compare(xaxis, 1.0f) == 0) {
-        pressedDirections.add(KeyEvent.KEYCODE_DPAD_RIGHT);
+        dpadMask |= 2;
       }
-
       if (Float.compare(yaxis, -1.0f) == 0) {
-        pressedDirections.add(KeyEvent.KEYCODE_DPAD_UP);
+        dpadMask |= 4;
       } else if (Float.compare(yaxis, 1.0f) == 0) {
-        pressedDirections.add(KeyEvent.KEYCODE_DPAD_DOWN);
+        dpadMask |= 8;
       }
 
-      if (!pressedDirections.isEmpty()) {
-        Log.d("MainActivity1", "DPAD press:" + pressedDirections);
-        handleSendDpadDownEvent(event, pressedDirections);
-      } else {
-        handleSendDpadUpEvent(event);
+      if (dpadMask != motionState.lastDpadMask) {
+        boolean hadPrevious = motionState.lastDpadMask > 0;
+        motionState.lastDpadMask = dpadMask;
+        if (dpadMask != 0) {
+          List<Integer> pressedDirections = new ArrayList<>(2);
+          if ((dpadMask & 1) != 0) pressedDirections.add(KeyEvent.KEYCODE_DPAD_LEFT);
+          if ((dpadMask & 2) != 0) pressedDirections.add(KeyEvent.KEYCODE_DPAD_RIGHT);
+          if ((dpadMask & 4) != 0) pressedDirections.add(KeyEvent.KEYCODE_DPAD_UP);
+          if ((dpadMask & 8) != 0) pressedDirections.add(KeyEvent.KEYCODE_DPAD_DOWN);
+          handleSendDpadDownEvent(event, pressedDirections);
+        } else if (hadPrevious) {
+          handleSendDpadUpEvent(event);
+        }
       }
     }
 
-    // Trigger
-    if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) ==
+    // Trigger & Sticks
+    if (inputDevice != null &&
+            (event.getSource() & InputDevice.SOURCE_JOYSTICK) ==
             InputDevice.SOURCE_JOYSTICK &&
             event.getAction() == MotionEvent.ACTION_MOVE) {
 
@@ -684,16 +705,6 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
         }
       }
 
-      int deviceId = event.getDeviceId();
-      ControllerMotionState motionState;
-      synchronized (controllerIndexLock) {
-        motionState = motionStateByDeviceId.get(deviceId);
-        if (motionState == null) {
-          motionState = new ControllerMotionState();
-          motionStateByDeviceId.put(deviceId, motionState);
-        }
-      }
-
       boolean triggerChanged =
           Math.abs(lTrigger - motionState.lastLeftTrigger) >= 0.005f ||
           (lTrigger == 0f && motionState.lastLeftTrigger != 0f) ||
@@ -736,12 +747,14 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
         }
       }
 
-      float lsX = 0, lsY = 0, rsX = 0, rsY = 0, rt = 0, lt = 0, hatX = 0, hatY = 0;
+      float lsX = 0, lsY = 0, rsX = 0, rsY = 0;
       lsX = event.getAxisValue(leftStickXAxis);
       lsY = event.getAxisValue(leftStickYAxis);
 
-      rsX = event.getAxisValue(rightStickXAxis);
-      rsY = event.getAxisValue(rightStickYAxis);
+      if (rightStickXAxis >= 0 && rightStickYAxis >= 0) {
+        rsX = event.getAxisValue(rightStickXAxis);
+        rsY = event.getAxisValue(rightStickYAxis);
+      }
 
       // Left stick
       Vector2d leftStickVector = populateCachedVector(lsX, lsY);
@@ -951,7 +964,7 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
     inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
 
     // Start the USB driver
-    bindService(new Intent(this, UsbDriverService.class),
+    usbServiceBound = bindService(new Intent(this, UsbDriverService.class),
             usbDriverServiceConnection, Service.BIND_AUTO_CREATE);
 
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -959,7 +972,7 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
     try {
       IntentFilter navFilter = new IntentFilter("com.xstreaming.ACTION_MENU_NAV");
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        registerReceiver(menuNavReceiver, navFilter, Context.RECEIVER_EXPORTED);
+        registerReceiver(menuNavReceiver, navFilter, Context.RECEIVER_NOT_EXPORTED);
       } else {
         registerReceiver(menuNavReceiver, navFilter);
       }
@@ -968,14 +981,49 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
     }
   }
 
+  public void setStreamingPerformanceMode(final boolean active) {
+    runOnUiThread(() -> {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && getWindow() != null) {
+          getWindow().setSustainedPerformanceMode(active);
+        }
+      } catch (Throwable ignored) {}
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          android.app.GameManager gm = getSystemService(android.app.GameManager.class);
+          if (gm != null) {
+            gm.setGameState(new android.app.GameState(
+                false,
+                active
+                    ? android.app.GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE
+                    : android.app.GameState.MODE_NONE
+            ));
+          }
+        }
+      } catch (Throwable ignored) {}
+    });
+  }
+
   @Override
   protected void onDestroy() {
+    setStreamingPerformanceMode(false);
     try {
       if (com.xstreaming.recording.GameRecorder.getInstance().isRecording()) {
         com.xstreaming.recording.GameRecorder.getInstance().stopRecording(null);
       }
+    } catch (Exception ignored) {}
+    try {
       unregisterReceiver(menuNavReceiver);
     } catch (Exception ignored) {}
+    if (usbServiceBound) {
+      usbServiceBound = false;
+      try {
+        unbindService(usbDriverServiceConnection);
+      } catch (Exception ignored) {}
+    }
+    if (instance == this) {
+      instance = null;
+    }
     super.onDestroy();
   }
 

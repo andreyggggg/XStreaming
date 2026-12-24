@@ -1,6 +1,7 @@
 import i18n from 'i18next';
 import {initReactI18next} from 'react-i18next';
 import en from './languages/en';
+import ru from './languages/ru';
 import id from './languages/id';
 import zh from './languages/zh';
 import zht from './languages/zht';
@@ -17,6 +18,7 @@ const settings = getSettings();
 
 const resources = {
   en,
+  ru,
   id,
   zh,
   zht,

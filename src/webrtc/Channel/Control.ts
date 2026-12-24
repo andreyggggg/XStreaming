@@ -89,13 +89,12 @@ export default class ControlChannel extends BaseChannel {
   }
 
   onMessage(event: any) {
-    console.log(
-      'Channel/Control.ts - [' + this._channelName + '] onMessage:',
-      event,
-    );
-
-    const jsonMessage = JSON.parse(event.data);
-    console.log('Channel/Control.ts - Received json:', jsonMessage);
+    try {
+      const jsonMessage = JSON.parse(event.data);
+      console.log('Channel/Control.ts - Received json:', jsonMessage);
+    } catch (err) {
+      console.warn('Channel/Control.ts - Failed to parse message:', err);
+    }
   }
 
   onClose(event: any) {
@@ -104,11 +103,6 @@ export default class ControlChannel extends BaseChannel {
       clearTimeout(this._gamepadSyncTimeout);
       this._gamepadSyncTimeout = null;
     }
-    this.sendGamepadRemoved(0);
-
-    if (this._client._coop) {
-      this.sendGamepadRemoved(1);
-    }
   }
 
   destroy() {
@@ -116,10 +110,12 @@ export default class ControlChannel extends BaseChannel {
       clearTimeout(this._gamepadSyncTimeout);
       this._gamepadSyncTimeout = null;
     }
-    this.sendGamepadRemoved(0);
-
-    if (this._client._coop) {
-      this.sendGamepadRemoved(1);
+    const channel = this.getClient().getChannel(this._channelName);
+    if (channel && channel.readyState === 'open') {
+      this.sendGamepadRemoved(0);
+      if (this._client._coop) {
+        this.sendGamepadRemoved(1);
+      }
     }
     super.destroy();
   }

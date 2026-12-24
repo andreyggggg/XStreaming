@@ -1,0 +1,88 @@
+name: Build XStreaming Advanced Mod (Android arm64-v8a)
+
+on:
+  push:
+    branches:
+      - xstreaming-advanced-mod
+  workflow_dispatch:
+
+jobs:
+  build-android-mod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'yarn'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install Android NDK 23.1.7779620 & CMake 3.22.1
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;23.1.7779620" \
+            "cmake;3.22.1"
+
+      - name: Install JS dependencies & apply patches
+        run: yarn install --frozen-lockfile
+
+      - name: Run Jest unit tests
+        run: yarn test --watchAll=false
+
+      - name: Run Android JVM unit tests
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testModReleaseUnitTest -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Generate Mod Release Keystore
+        working-directory: android/app
+        run: |
+          if [ ! -f xstreaming-release-key.keystore ]; then
+            keytool -genkeypair -v \
+              -storetype PKCS12 \
+              -keystore xstreaming-release-key.keystore \
+              -alias xstreaming-key \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass 920712 -keypass 920712 \
+              -dname "CN=XStreaming Advanced Mod, OU=Android, O=Community, L=Unknown, S=Unknown, C=US"
+          fi
+
+      - name: Build Mod Release APK (arm64-v8a)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleModRelease \
+            -PreactNativeArchitectures=arm64-v8a \
+            --no-daemon
+
+      - name: Locate and verify built APK
+        run: |
+          ls -lh android/app/build/outputs/apk/mod/release/
+          cp android/app/build/outputs/apk/mod/release/*-release.apk XStreaming-Advanced-Mod-2.14.0-arm64.apk
+          ls -lh XStreaming-Advanced-Mod-2.14.0-arm64.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XStreaming-Advanced-Mod-2.14.0-arm64
+          path: XStreaming-Advanced-Mod-2.14.0-arm64.apk
+          retention-days: 14

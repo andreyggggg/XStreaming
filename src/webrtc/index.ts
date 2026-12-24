@@ -14,16 +14,21 @@ import GamepadDriver from './Driver/Gamepad';
 
 import {getSettings} from '../store/settingStore';
 import {getServerData} from '../store/serverStore';
-
-// import server from '../../server.json';
-
-globalThis._lastStat = null;
+import {
+  optimizeSdpOffer,
+  shouldAcceptIceCandidate,
+} from './sdpOptimizer';
+import {getPerformanceProfileConfig} from '../common/performanceProfiles';
 
 const DEFAULT_SUPPORTED_SYSTEM_UIS = [10, 19, 31, 27, 32, 42, -44, 40, 41, -43];
 
 class webRTCClient {
   _webrtcClient: RTCPeerConnection | undefined;
   _iceCandidates: Array<RTCIceCandidate> = [];
+  _lastStat: any = null;
+  _ipv4OnlyIce = true;
+  _inputSmartDispatch = true;
+  _inputHeartbeatMs = 200;
 
   _inputDriver: any = undefined;
 
@@ -121,8 +126,23 @@ class webRTCClient {
 
   init(homeResolution?: number) {
     this.homeResolution = homeResolution;
-    const settings = getSettings();
+    const settings: any = getSettings();
+    const profile = getPerformanceProfileConfig(settings.performance_profile);
     this._resetVideoTrackState();
+    this._lastStat = null;
+    this._iceCandidates = [];
+    this._isResetting = false;
+    this._ipv4OnlyIce =
+      typeof settings.ipv4_only_ice === 'boolean'
+        ? settings.ipv4_only_ice
+        : profile.ipv4OnlyIce;
+    this._inputSmartDispatch =
+      typeof settings.input_smart_dispatch === 'boolean'
+        ? settings.input_smart_dispatch
+        : profile.inputSmartDispatch;
+    this._inputHeartbeatMs = profile.inputHeartbeatMs;
+
+    const iceServers: any[] = [...this._webrtcConfiguration.iceServers];
 
     // Use custom STUN/TURN server
     if (
@@ -130,13 +150,11 @@ class webRTCClient {
       settings.server_username &&
       settings.server_credential
     ) {
-      this._webrtcConfiguration.iceServers &&
-        this._webrtcConfiguration.iceServers.push({
-          urls: settings.server_url,
-          // @ts-ignore
-          username: settings.server_username,
-          credential: settings.server_credential,
-        });
+      iceServers.push({
+        urls: settings.server_url,
+        username: settings.server_username,
+        credential: settings.server_credential,
+      });
     } else if (settings.use_inner_turn_server) {
       // Use inner TURN server
       const innerServer = getServerData();
@@ -146,16 +164,22 @@ class webRTCClient {
         innerServer.username &&
         innerServer.credential
       ) {
-        this._webrtcConfiguration.iceServers &&
-          this._webrtcConfiguration.iceServers.push({
-            urls: innerServer.url,
-            // @ts-ignore
-            username: innerServer.username,
-            credential: innerServer.credential,
-          });
+        iceServers.push({
+          urls: innerServer.url,
+          username: innerServer.username,
+          credential: innerServer.credential,
+        });
       }
     }
-    this._webrtcClient = new RTCPeerConnection(this._webrtcConfiguration);
+
+    const rtcConfig: any = {
+      iceServers,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+      iceCandidatePoolSize: profile.iceCandidatePoolSize,
+    };
+
+    this._webrtcClient = new RTCPeerConnection(rtcConfig);
 
     this._openDataChannels();
 
@@ -203,21 +227,9 @@ class webRTCClient {
         'connectionstatechange:',
         this._webrtcClient?.connectionState,
       );
-      this._connectedHandler(this._webrtcClient?.connectionState);
+      this._connectedHandler &&
+        this._connectedHandler(this._webrtcClient?.connectionState);
     });
-
-    // this._webrtcClient.addEventListener('iceconnectionstatechange', _ => {
-    //   switch (this._webrtcClient?.iceConnectionState) {
-    //     case 'connected':
-    //     case 'completed':
-    //       console.log(
-    //         'client.current.iceConnectionState:',
-    //         this._webrtcClient?.iceConnectionState,
-    //       );
-    //       this._connectedHandler(this._webrtcClient?.iceConnectionState);
-    //       break;
-    //   }
-    // });
   }
 
   createOffer() {
@@ -234,22 +246,41 @@ class webRTCClient {
           },
         })
         .then(offer => {
-          const settings = getSettings();
+          const settings: any = getSettings();
+          const profile = getPerformanceProfileConfig(settings.performance_profile);
           const stereoAudioEnabled =
-            (settings as any).enable_stereo_audio === true ||
-            (settings as any).enable_stereo_audio === 'true';
-          if (stereoAudioEnabled) {
-            offer.sdp = this.forceStereoAudio(offer.sdp);
+            settings.enable_stereo_audio === true ||
+            settings.enable_stereo_audio === 'true';
+
+          let maxVideoBitrateKbps: number | undefined;
+          if (settings.xcloud_bitrate_mode === 'custom' && settings.xcloud_bitrate > 0) {
+            maxVideoBitrateKbps = settings.xcloud_bitrate * 1000;
+          } else if (settings.xhome_bitrate_mode === 'custom' && settings.xhome_bitrate > 0) {
+            maxVideoBitrateKbps = settings.xhome_bitrate * 1000;
           }
-          this._webrtcClient?.setLocalDescription(offer).then(() => {
-            resolve(offer);
+
+          offer.sdp = optimizeSdpOffer(offer.sdp, {
+            codec: settings.codec,
+            maxVideoBitrateKbps,
+            enableStereoAudio: stereoAudioEnabled,
+            opusFec: typeof settings.opus_fec === 'boolean' ? settings.opus_fec : profile.opusFec,
+            opusDtx: typeof settings.opus_dtx === 'boolean' ? settings.opus_dtx : profile.opusDtx,
+            opusMaxBitrateBps: profile.opusMaxBitrateBps,
           });
-        });
+
+          this._webrtcClient
+            ?.setLocalDescription(offer)
+            .then(() => {
+              resolve(offer);
+            })
+            .catch(reject);
+        })
+        .catch(reject);
     });
   }
 
   setLocalDescription(offer: any) {
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       this._webrtcClient
         ?.setLocalDescription(offer)
         .then(() => {
@@ -257,20 +288,36 @@ class webRTCClient {
         })
         .catch(e => {
           console.log('setLocalDescription error:', e);
+          reject(e);
         });
     });
   }
 
   setRemoteOffer(sdpdata: string): Promise<void> {
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       const offerDescription = new RTCSessionDescription({
         type: 'answer',
         sdp: sdpdata,
       });
-      this._webrtcClient?.setRemoteDescription(offerDescription).then(() => {
-        resolve();
-      });
+      this._webrtcClient
+        ?.setRemoteDescription(offerDescription)
+        .then(() => {
+          resolve();
+        })
+        .catch(reject);
     });
+  }
+
+  restartIce() {
+    try {
+      if (this._webrtcClient && typeof (this._webrtcClient as any).restartIce === 'function') {
+        (this._webrtcClient as any).restartIce();
+        return true;
+      }
+    } catch (e) {
+      console.warn('restartIce error:', e);
+    }
+    return false;
   }
 
   getIceCandidates() {
@@ -278,40 +325,57 @@ class webRTCClient {
   }
 
   setIceCandidates(iceDetails: any) {
+    if (!iceDetails) {
+      return;
+    }
     for (const candidate in iceDetails) {
-      if (iceDetails[candidate].candidate === 'a=end-of-candidates') {
+      const item = iceDetails[candidate];
+      if (!item || !shouldAcceptIceCandidate(item.candidate, this._ipv4OnlyIce)) {
         continue;
       }
 
-      const hasInvalidTcpType =
-        iceDetails[candidate].candidate.includes('UDP') &&
-        iceDetails[candidate].candidate.includes('tcptype');
-      if (hasInvalidTcpType) {
-        // console.warn('Skipping invalid candidate:', iceDetails[candidate]);
-        continue;
+      try {
+        this._webrtcClient?.addIceCandidate({
+          candidate: item.candidate,
+          sdpMid: item.sdpMid,
+          sdpMLineIndex: parseFloat(item.sdpMLineIndex),
+        });
+      } catch (e) {
+        console.warn('addIceCandidate error:', e);
       }
-
-      this._webrtcClient?.addIceCandidate({
-        candidate: iceDetails[candidate].candidate,
-        sdpMid: iceDetails[candidate].sdpMid,
-        sdpMLineIndex: parseFloat(iceDetails[candidate].sdpMLineIndex),
-      });
     }
   }
 
   close() {
     if (!this._isResetting) {
       this._isResetting = true;
-      this._webrtcClient?.close();
+      try {
+        if (this._webrtcClient) {
+          // @ts-ignore
+          this._webrtcClient.ontrack = null;
+          // @ts-ignore
+          this._webrtcClient.onaddstream = null;
+          this._webrtcClient.close();
+        }
+      } catch (e) {
+        console.warn('close peer error:', e);
+      }
       this._resetVideoTrackState();
+      this._lastStat = null;
+      this._iceCandidates = [];
 
       for (const name in this._webrtcChannelProcessors) {
-        this._webrtcChannelProcessors[name].destroy();
+        try {
+          this._webrtcChannelProcessors[name].destroy();
+        } catch (e) {}
       }
 
       this._webrtcChannelProcessors = {};
+      this._webrtcDataChannels = {};
 
-      this._inputDriver.stop();
+      if (this._inputDriver && typeof this._inputDriver.stop === 'function') {
+        this._inputDriver.stop();
+      }
     }
   }
 
@@ -366,6 +430,10 @@ class webRTCClient {
     console.log('_gatherIce _webrtcClient:', this._webrtcClient);
     this._webrtcClient?.addEventListener('icecandidate', event => {
       if (event.candidate) {
+        const candStr = (event.candidate as any)?.candidate || '';
+        if (!shouldAcceptIceCandidate(candStr, this._ipv4OnlyIce)) {
+          return;
+        }
         console.log('xstreaming - ICE candidate found:', event.candidate);
         this._iceCandidates.push(event.candidate);
       }
@@ -584,58 +652,47 @@ class webRTCClient {
                     performances.pl = '-1 (-1%)';
                   }
 
-                  if (globalThis._lastStat) {
+                  if (this._lastStat) {
                     try {
-                      const lastStat = globalThis._lastStat;
+                      const lastStat = this._lastStat;
                       // Bitrate
                       const timeDiff = stat.timestamp - lastStat.timestamp;
-                      if (timeDiff !== 0) {
+                      if (timeDiff > 0) {
                         const bitrate =
                           (8 * (stat.bytesReceived - lastStat.bytesReceived)) /
                           timeDiff /
                           1000;
-                        performances.br = `${bitrate.toFixed(1)} Mbps`;
+                        performances.br = `${Math.max(0, bitrate).toFixed(1)} Mbps`;
                       } else {
                         performances.br = '--';
                       }
 
-                      // Jitter
+                      // Jitter buffer delay
                       const bufferDelayDiff =
                         (stat as any).jitterBufferDelay! -
                         lastStat.jitterBufferDelay!;
                       const emittedCountDiff =
                         (stat as any).jitterBufferEmittedCount! -
                         lastStat.jitterBufferEmittedCount!;
-                      if (emittedCountDiff > 0) {
-                        performances.jit = `${Math.round(
+                      if (emittedCountDiff > 0 && Number.isFinite(bufferDelayDiff)) {
+                        performances.jit = `${Math.max(0, Math.round(
                           (bufferDelayDiff / emittedCountDiff) * 1000,
-                        )}ms`;
+                        ))}ms`;
                       } else {
                         performances.jit = '--';
                       }
 
-                      // Decode time
-                      // Show decode time is a bug on Chromium based browsers on Android,so just reduce it.
-                      // Refer: https://github.com/redphx/better-xcloud/discussions/113
+                      // Honest raw average decode time (no artificial subtraction hacks)
                       const totalDecodeTimeDiff =
                         stat.totalDecodeTime - lastStat.totalDecodeTime;
                       const framesDecodedDiff =
                         stat.framesDecoded - lastStat.framesDecoded;
-                      if (framesDecodedDiff !== 0) {
-                        let currentDecodeTime =
-                          (totalDecodeTimeDiff / framesDecodedDiff) * 1000;
-
-                        // Fix decode time is incorrect in android
-                        if (currentDecodeTime > 20) {
-                          currentDecodeTime -= 20;
-                        }
-                        if (currentDecodeTime > 17) {
-                          currentDecodeTime -= 15;
-                        }
-
-                        performances.decode = `${currentDecodeTime.toFixed(
-                          2,
-                        )}ms`;
+                      if (framesDecodedDiff > 0 && Number.isFinite(totalDecodeTimeDiff)) {
+                        const currentDecodeTime = Math.max(
+                          0,
+                          (totalDecodeTimeDiff / framesDecodedDiff) * 1000,
+                        );
+                        performances.decode = `${currentDecodeTime.toFixed(2)}ms`;
                       } else {
                         performances.decode = '--';
                       }
@@ -643,11 +700,11 @@ class webRTCClient {
                       console.log('err:', e);
                     }
                   }
-                  globalThis._lastStat = stat;
+                  this._lastStat = stat;
                 }
               } else if (
                 (stat.type === 'candidate-pair' &&
-                  stat.state === 'succeeded') ||
+                  (stat.selected || stat.nominated || stat.state === 'succeeded')) ||
                 stat.type === 'transport'
               ) {
                 if (
@@ -656,10 +713,30 @@ class webRTCClient {
                 ) {
                   // Round Trip Time
                   const roundTripTime =
-                    typeof stat.currentRoundTripTime !== 'undefined'
-                      ? stat.currentRoundTripTime * 1000
+                    typeof stat.currentRoundTripTime === 'number'
+                      ? Math.round(stat.currentRoundTripTime * 1000)
                       : '???';
                   performances.rtt = `${roundTripTime}ms`;
+
+                  const localCand = stat.localCandidateId
+                    ? stats.get?.(stat.localCandidateId)
+                    : null;
+                  const remoteCand = stat.remoteCandidateId
+                    ? stats.get?.(stat.remoteCandidateId)
+                    : null;
+                  if (localCand || remoteCand) {
+                    const isRelay =
+                      localCand?.candidateType === 'relay' ||
+                      remoteCand?.candidateType === 'relay';
+                    const proto = (
+                      localCand?.protocol ||
+                      remoteCand?.protocol ||
+                      ''
+                    ).toUpperCase();
+                    (performances as any).transport = isRelay
+                      ? 'RELAY'
+                      : proto || 'UDP';
+                  }
                 }
 
                 if (

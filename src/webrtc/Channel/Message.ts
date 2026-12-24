@@ -568,17 +568,23 @@ export default class MessageChannel extends BaseChannel {
     }
   }
 
+  static _sharedDecoder: TextDecoder | null = null;
+
   _decodeRawData(data: any): string {
     if (typeof data === 'string') {
       return data;
     }
 
+    if (!MessageChannel._sharedDecoder) {
+      MessageChannel._sharedDecoder = new TextDecoder();
+    }
+
     if (data instanceof ArrayBuffer) {
-      return new TextDecoder().decode(new Uint8Array(data));
+      return MessageChannel._sharedDecoder.decode(new Uint8Array(data));
     }
 
     if (ArrayBuffer.isView(data)) {
-      return new TextDecoder().decode(data as Uint8Array);
+      return MessageChannel._sharedDecoder.decode(data as Uint8Array);
     }
 
     if (typeof data === 'object' && data !== null) {

@@ -163,6 +163,19 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
         } else {
             holder.setSizeFromLayout();
         }
+        applyPreferredFrameRate(holder);
+    }
+
+    private void applyPreferredFrameRate(SurfaceHolder holder) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && holder != null) {
+            try {
+                Surface surface = holder.getSurface();
+                if (surface != null && surface.isValid()) {
+                    surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private final class VideoRenderer implements Renderer {
@@ -174,8 +187,8 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
         private int textureId;
         private boolean initialized = false;
         private long frameTimestampUs;
-        private int frameWidth = -1;
-        private int frameHeight = -1;
+        private volatile int frameWidth = -1;
+        private volatile int frameHeight = -1;
         private int surfaceWidth = -1;
         private int surfaceHeight = -1;
 

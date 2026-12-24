@@ -16,6 +16,11 @@ const formatMdString = (md: string) => {
 };
 
 const updater = () => {
+  // Modded build: do not auto-prompt to overwrite with unmodded upstream release
+  return Promise.resolve(false);
+};
+
+const _upstreamUpdater = () => {
   const {version} = pkg;
   return new Promise(resolve => {
     axios

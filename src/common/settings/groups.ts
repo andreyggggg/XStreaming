@@ -1,4 +1,5 @@
 export type SettingsGroupId =
+  | 'optimization'
   | 'bases'
   | 'xcloud'
   | 'display'
@@ -20,6 +21,12 @@ export type SettingsGroupDefinition = {
 };
 
 export const SETTINGS_GROUPS: SettingsGroupDefinition[] = [
+  {
+    id: 'optimization',
+    icon: 'speedometer',
+    titleKey: 'OptimizationSettings',
+    summaryKeys: ['PerformanceProfileTitle', 'AzureLatencyTitle'],
+  },
   {
     id: 'bases',
     icon: 'cog-outline',

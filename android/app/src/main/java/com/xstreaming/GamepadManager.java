@@ -43,8 +43,6 @@ public class GamepadManager extends ReactContextBaseJavaModule {
 
     private boolean hasGameController;
 
-    private final ExecutorService executorService;
-
     private final Handler vibrationHandler = new Handler(Looper.getMainLooper());
     private final Object rumbleLock = new Object();
     private final RumbleMixer rumbleMixer = new RumbleMixer();
@@ -113,11 +111,16 @@ public class GamepadManager extends ReactContextBaseJavaModule {
     public GamepadManager(ReactApplicationContext reactContext) {
         super(reactContext);
         this.reactContext = reactContext;
-        this.executorService = Executors.newSingleThreadExecutor();
     }
 
     @Override
     public void initialize() {}
+
+    @Override
+    public void invalidate() {
+        super.invalidate();
+        vibrationHandler.removeCallbacksAndMessages(null);
+    }
 
     @Override
     public String getName() {
@@ -363,7 +366,10 @@ public class GamepadManager extends ReactContextBaseJavaModule {
     }
 
     private int clampVibration(int value) {
-        return Math.max(1, Math.min(255, value));
+        if (value <= 0) {
+            return 0;
+        }
+        return Math.min(255, value);
     }
 
     @ReactMethod

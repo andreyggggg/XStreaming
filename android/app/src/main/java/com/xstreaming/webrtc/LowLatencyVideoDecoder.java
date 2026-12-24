@@ -37,8 +37,12 @@ class LowLatencyVideoDecoder implements VideoDecoder {
             streamWidth = settings.width > 0 ? settings.width : 1920;
             streamHeight = settings.height > 0 ? settings.height : 1080;
         }
-        if (com.xstreaming.MainActivity.instance != null && com.xstreaming.LowLatencyDecoderConfig.isEnabled(com.xstreaming.MainActivity.instance)) {
-            patchMediaCodecWrapperFactory();
+        if (com.xstreaming.MainActivity.instance != null
+                && com.xstreaming.LowLatencyDecoderConfig.isEnabled(com.xstreaming.MainActivity.instance)) {
+            String mode = com.xstreaming.LowLatencyDecoderConfig.getDecoderMode(com.xstreaming.MainActivity.instance);
+            if (!com.xstreaming.LowLatencyDecoderConfig.MODE_STANDARD.equals(mode)) {
+                patchMediaCodecWrapperFactory(mode);
+            }
         }
         return delegate.initDecode(settings, (frame, time, qp) -> {
             com.xstreaming.framegen.DecodedTime.record(frame.getBuffer(), frame.getTimestampNs());
@@ -88,7 +92,7 @@ class LowLatencyVideoDecoder implements VideoDecoder {
         return delegate.getImplementationName();
     }
 
-    private void patchMediaCodecWrapperFactory() {
+    private void patchMediaCodecWrapperFactory(String decoderMode) {
         if (patched) {
             return;
         }
@@ -112,10 +116,10 @@ class LowLatencyVideoDecoder implements VideoDecoder {
             Object proxyFactory = Proxy.newProxyInstance(
                     factoryInterface.getClassLoader(),
                     new Class<?>[]{factoryInterface},
-                    new MediaCodecWrapperFactoryHandler(originalFactory)
+                    new MediaCodecWrapperFactoryHandler(originalFactory, decoderMode)
             );
             factoryField.set(delegate, proxyFactory);
-            Log.i(TAG, "Installed low latency MediaCodec wrapper for " + delegate.getClass().getName());
+            Log.i(TAG, "Installed low latency MediaCodec wrapper (" + decoderMode + ") for " + delegate.getClass().getName());
         } catch (Throwable tr) {
             Log.w(TAG, "Failed to install low latency MediaCodec wrapper.", tr);
         }
@@ -138,9 +142,11 @@ class LowLatencyVideoDecoder implements VideoDecoder {
 
     private static class MediaCodecWrapperFactoryHandler implements InvocationHandler {
         private final Object delegateFactory;
+        private final String decoderMode;
 
-        MediaCodecWrapperFactoryHandler(Object delegateFactory) {
+        MediaCodecWrapperFactoryHandler(Object delegateFactory, String decoderMode) {
             this.delegateFactory = delegateFactory;
+            this.decoderMode = decoderMode;
         }
 
         @Override
@@ -169,7 +175,7 @@ class LowLatencyVideoDecoder implements VideoDecoder {
             return Proxy.newProxyInstance(
                     codecWrapperInterface.getClassLoader(),
                     new Class<?>[]{codecWrapperInterface},
-                    new MediaCodecWrapperHandler(result, codecName)
+                    new MediaCodecWrapperHandler(result, codecName, decoderMode)
             );
         }
     }
@@ -191,10 +197,12 @@ class LowLatencyVideoDecoder implements VideoDecoder {
     private static class MediaCodecWrapperHandler implements InvocationHandler {
         private final Object delegateCodec;
         private final String codecName;
+        private final String decoderMode;
 
-        MediaCodecWrapperHandler(Object delegateCodec, String codecName) {
+        MediaCodecWrapperHandler(Object delegateCodec, String codecName, String decoderMode) {
             this.delegateCodec = delegateCodec;
             this.codecName = codecName == null ? "" : codecName;
+            this.decoderMode = decoderMode;
         }
 
         @Override
@@ -203,7 +211,7 @@ class LowLatencyVideoDecoder implements VideoDecoder {
                     && args != null
                     && args.length > 0
                     && args[0] instanceof MediaFormat) {
-                applyLowLatencyFormat((MediaFormat) args[0], codecName);
+                applyLowLatencyFormat((MediaFormat) args[0], codecName, decoderMode);
             }
             return invokeDelegate(delegateCodec, method, args);
         }
@@ -220,15 +228,25 @@ class LowLatencyVideoDecoder implements VideoDecoder {
         }
     }
 
-    private static void applyLowLatencyFormat(MediaFormat format, String codecName) {
-        putInt(format, "low-latency", 1);
+    private static void applyLowLatencyFormat(MediaFormat format, String codecName, String decoderMode) {
+        boolean isUltra = com.xstreaming.LowLatencyDecoderConfig.MODE_ULTRA_LOW_LATENCY.equals(decoderMode);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            putInt(format, "priority", 0);
-            putInt(format, "operating-rate", OPERATING_RATE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            putInt(format, MediaFormat.KEY_LOW_LATENCY, 1);
+        } else {
+            putInt(format, "low-latency", 1);
         }
 
-        putInt(format, "allow-frame-drop", 1);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            putInt(format, MediaFormat.KEY_PRIORITY, 0);
+            if (isUltra) {
+                putInt(format, MediaFormat.KEY_OPERATING_RATE, OPERATING_RATE);
+            }
+        }
+
+        if (isUltra) {
+            putInt(format, "allow-frame-drop", 1);
+        }
         putInt(format, "vdec-lowlatency", 1);
         putInt(format, "vendor.low-latency.enable", 1);
 
@@ -248,7 +266,7 @@ class LowLatencyVideoDecoder implements VideoDecoder {
         }
 
         if (isMediaTekDecoder(normalizedCodecName)) {
-            applyMediaTekLowLatencyFormat(format);
+            applyMediaTekLowLatencyFormat(format, isUltra);
         }
 
         if (isExynosDecoder(normalizedCodecName)) {
@@ -270,30 +288,31 @@ class LowLatencyVideoDecoder implements VideoDecoder {
             putInt(format, "vendor.nvidia.game-streaming.enable", 1);
         }
 
-        Log.i(TAG, "Applied low latency decoder format for codec=" + codecName);
+        Log.i(TAG, "Applied low latency decoder format (" + decoderMode + ") for codec=" + codecName);
     }
 
-    private static void applyMediaTekLowLatencyFormat(MediaFormat format) {
-        putInt(format, "vendor.mtk.vdec.cpu.boost.mode", 1);
-        putInt(format, "vendor.mtk.vdec.cpu.boost.mode.value", 2);
-        putInt(format, "vendor.mtk.ext.dolby.vision.cpu-boost", 1);
-        putInt(format, "vendor.mtk.vdec.dvfs.mode", 1);
-        putInt(format, "vendor.mtk.vdec.dvfs.level", 1);
-        putInt(format, "vendor.mtk.vdec.bq.guard.interval.time.value", 2);
-        putInt(format, "vendor.mtk.vdec.buffer.fetch.timeout.ms.value", 2);
-        putInt(format, "vendor.mtk.vdec.vsync.adjust.enable", 0);
-        putInt(format, "vendor.mtk.vdec.buffer.fetch.timeout.ms", 4);
-        putInt(format, "vendor.mtk.vdec.bq.guard.interval.time", 4);
-        putInt(format, "vendor.mtk.vdec.input.max.queue.depth", 3);
-        putInt(format, "vendor.mtk.vdec.output.max.queue.depth", 3);
+    private static void applyMediaTekLowLatencyFormat(MediaFormat format, boolean isUltra) {
         putInt(format, "vendor.mtk.vdec.low-latency.mode", 1);
-        putInt(format, "vendor.mtk.vdec.ultra-low-latency", 0);
-        putInt(format, "vendor.mtk.vdec.disable-idle", 1);
-        putInt(format, "vendor.mtk.vdec.preload.frame.count", 1);
         putInt(format, "vendor.mtk.vdec.realtime.priority", 1);
         putInt(format, "vendor.mtk.vdec.no-reorder", 1);
         putInt(format, "vendor.mtk.vdec.decode-immediately", 1);
-        putInt(format, "vendor.mtk.vdec.force-max-freq", 1);
+        putInt(format, "vendor.mtk.vdec.vsync.adjust.enable", 0);
+        putInt(format, "vendor.mtk.vdec.disable-idle", 1);
+        putInt(format, "vendor.mtk.vdec.preload.frame.count", 1);
+        putInt(format, "vendor.mtk.vdec.input.max.queue.depth", isUltra ? 2 : 3);
+        putInt(format, "vendor.mtk.vdec.output.max.queue.depth", isUltra ? 2 : 3);
+        if (isUltra) {
+            putInt(format, "vendor.mtk.vdec.ultra-low-latency", 1);
+            putInt(format, "vendor.mtk.vdec.cpu.boost.mode", 1);
+            putInt(format, "vendor.mtk.vdec.cpu.boost.mode.value", 2);
+            putInt(format, "vendor.mtk.vdec.dvfs.mode", 1);
+            putInt(format, "vendor.mtk.vdec.dvfs.level", 1);
+            putInt(format, "vendor.mtk.vdec.force-max-freq", 1);
+            putInt(format, "vendor.mtk.vdec.bq.guard.interval.time.value", 2);
+            putInt(format, "vendor.mtk.vdec.buffer.fetch.timeout.ms.value", 2);
+            putInt(format, "vendor.mtk.vdec.buffer.fetch.timeout.ms", 4);
+            putInt(format, "vendor.mtk.vdec.bq.guard.interval.time", 4);
+        }
     }
 
     private static boolean isQualcommDecoder(String codecName) {
